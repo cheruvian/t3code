@@ -115,6 +115,7 @@ test("provider failures are sanitized and do not produce files", async (t) => {
   const broker = await setup(t, provider);
   const failed = await broker.decide(broker.request(input).request_id, true);
   assert.equal(failed.state, "failed");
+  assert.equal(failed.failure_code, "credential_delivery_failed");
   noSecret(failed);
   assert.deepEqual(await readdir(broker.leaseDir), []);
 });

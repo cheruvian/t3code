@@ -683,6 +683,7 @@ export class Broker {
       if (file) await unlink(file).catch(() => {});
       if (request.state === "preparing") {
         request.state = "failed";
+        request.failure_code = "credential_delivery_failed";
         request.error =
           "Credential delivery failed. Check the provider in the human terminal; no provider output is exposed.";
       }

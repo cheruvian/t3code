@@ -114,6 +114,7 @@ export async function executeInT3(
         "no_matching_login",
         "no_matching_ssh_key",
         "vault_search_failed",
+        "credential_delivery_failed",
         "consumer_start_failed",
         "supervisor_start_failed",
         "credential_cleanup_failed",
