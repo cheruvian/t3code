@@ -185,6 +185,7 @@ describe("ElectronMenu", () => {
       const popup = electronMenu.popupTemplate({
         window: {} as Electron.BrowserWindow,
         template: [{ label: "Copy" }],
+        source: Option.none(),
         frame,
       });
 
@@ -239,6 +240,7 @@ describe("ElectronMenu", () => {
         electronMenu.popupTemplate({
           window: { id: 41 } as Electron.BrowserWindow,
           template: [{ label: "Copy" }],
+          source: Option.none(),
         }),
       );
 
@@ -299,7 +301,8 @@ describe("ElectronMenu", () => {
         source: Option.none(),
       });
 
-      const template = buildFromTemplateMock.mock.lastCall?.[0] as Electron.MenuItemConstructorOptions[];
+      const template = buildFromTemplateMock.mock
+        .lastCall?.[0] as Electron.MenuItemConstructorOptions[];
       assert.deepEqual(
         template.map((item) => item.label),
         ["Filter by R&&D", "A&&B"],
