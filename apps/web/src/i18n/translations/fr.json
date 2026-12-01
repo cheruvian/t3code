@@ -13312,5 +13312,7 @@
   "c7fe7527d44401b2": "Ajouter un motif de refus (facultatif)",
   "fad36bc7c29b055e": "Motif de refus",
   "e4aa28348b1271fb": "Envoyé à l’agent. N’incluez aucun mot de passe.",
-  "7fc942730b70c6e6": "Aucun mot de passe n’existe"
+  "7fc942730b70c6e6": "Aucun mot de passe n’existe",
+  "38705c4188d2be27": "Questions par type",
+  "fe58cbefbe807434": "Réessayez ou supprimez les téléversements de fichiers échoués avant de mettre ce prompt de côté"
 }

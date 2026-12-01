@@ -13312,5 +13312,7 @@
   "c7fe7527d44401b2": "Adicionar motivo da recusa (opcional)",
   "fad36bc7c29b055e": "Motivo da recusa",
   "e4aa28348b1271fb": "Enviado ao agente. Não inclua senhas.",
-  "7fc942730b70c6e6": "Não existe senha"
+  "7fc942730b70c6e6": "Não existe senha",
+  "38705c4188d2be27": "Perguntas por tipo",
+  "fe58cbefbe807434": "Tente novamente ou remova os uploads de arquivos que falharam antes de guardar este prompt"
 }

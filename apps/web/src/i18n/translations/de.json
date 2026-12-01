@@ -13312,5 +13312,7 @@
   "c7fe7527d44401b2": "Ablehnungsgrund hinzufügen (optional)",
   "fad36bc7c29b055e": "Ablehnungsgrund",
   "e4aa28348b1271fb": "Wird an den Agenten gesendet. Keine Passwörter eingeben.",
-  "7fc942730b70c6e6": "Kein Passwort vorhanden"
+  "7fc942730b70c6e6": "Kein Passwort vorhanden",
+  "38705c4188d2be27": "Fragen nach Art",
+  "fe58cbefbe807434": "Versuche fehlgeschlagene Datei-Uploads erneut oder entferne sie, bevor du diesen Prompt ablegst"
 }

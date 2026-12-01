@@ -322,6 +322,7 @@ export function resolveThreadListV2Status(
     | "runtime"
     | "blockedOnThreadWait"
     | "connectionPhase"
+    | "remoteWorking"
   > &
     Partial<Pick<EnvironmentThreadShell, "pendingBackgroundTasks" | "latestRun" | "lastVisitedAt">>,
 ): ThreadListV2Status {
@@ -363,6 +364,7 @@ export function resolveThreadListV2Status(
     }
     return "waiting";
   }
+  if (thread.remoteWorking) return "working";
   if (thread.runtime?.status === "failed") {
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
