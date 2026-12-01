@@ -508,6 +508,7 @@ export class T3CredentialBroker {
       const key = `${sessionId}:${input.viewId}`;
       const view = this.#views.get(key);
       if (!view) throw new BrokerError("Presenter not attached.");
+      if (view.visible === input.visible) return;
       view.visible = input.visible;
       if (!view.visible) this.#lostView(key);
       return;

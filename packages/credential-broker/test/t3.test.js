@@ -1703,6 +1703,19 @@ test("required approval presenter rejects an unlocked vault without a client", a
   assert.deepEqual(broker.state().requests, []);
 });
 
+test("a hidden presenter can report each snapshot without publishing another snapshot", async (t) => {
+  const { broker } = await setup(t);
+  let snapshots = 0;
+  const detach = broker.subscribe("human", "tab", () => snapshots++);
+  t.after(detach);
+  const report = (visible) => broker.action("human", { type: "presenter", viewId: "tab", visible });
+  await report(true);
+  await report(false);
+  const afterHide = snapshots;
+  await report(false);
+  assert.equal(snapshots, afterHide);
+});
+
 test("overlapping reconnect subscriptions retain the presenter until the last stream closes", async (t) => {
   const { broker } = await setup(t);
   const original = [];
