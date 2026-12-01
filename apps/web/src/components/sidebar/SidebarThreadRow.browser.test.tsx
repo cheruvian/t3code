@@ -4,7 +4,9 @@ import { render } from "../../../test/render";
 import "~/index.css";
 import type { ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 import { makeThreadFixture } from "../../test-fixtures";
+import { SharedTooltipProvider } from "../ui/shared-tooltip";
 import { SidebarThreadRow } from "./SidebarThreadRow";
 
 vi.mock("../../state/terminalSessions", () => ({ useThreadRunningTerminalIds: () => [] }));
@@ -17,10 +19,6 @@ vi.mock("~/hooks/useSupportsMultiplePullRequests", () => ({
 vi.mock("../../lib/openPullRequestLink", () => ({ useOpenPrLink: () => vi.fn() }));
 vi.mock("../CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
 vi.mock("../EnvironmentIcon", () => ({ EnvironmentIcon: () => null }));
-vi.mock("../ThreadHoverCard", () => ({
-  ThreadHoverCard: () => null,
-  ThreadHoverCardPopup: () => null,
-}));
 type Props = ComponentProps<typeof SidebarThreadRow>;
 function setup() {
   const props: Props = {
@@ -69,6 +67,21 @@ function setup() {
   };
   return props;
 }
+
+it("shows compact thread details only when the row is hovered", async () => {
+  const props = { ...setup(), projectDisplayName: "Compact preview project" };
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <SidebarThreadRow {...props} />
+    </SharedTooltipProvider>,
+  );
+  const row = screen.getByTestId("sidebar-row-slim");
+  const details = page.getByText(props.projectDisplayName, { exact: true });
+  await expect.element(row).toBeVisible();
+  await expect.element(details).not.toBeInTheDocument();
+  await userEvent.hover(row);
+  await expect.element(details).toBeVisible();
+});
 
 it("follows submitted, running, completion, read, and background waiting in the actual slim row", async () => {
   const props = setup();
