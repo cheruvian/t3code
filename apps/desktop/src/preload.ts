@@ -17,8 +17,18 @@ import { mergeLegacyLocalStorage } from "./legacyLocalStorageMerge.ts";
 
 const RENDERER_HEARTBEAT_INTERVAL_MS = 1_000;
 
+const localEnvironmentEnabled = !process.argv.includes(
+  IpcChannels.LOCAL_ENVIRONMENT_DISABLED_ARGUMENT,
+);
+let heartbeatCount = 0;
 setInterval(() => {
-  ipcRenderer.send(IpcChannels.RENDERER_HEARTBEAT_CHANNEL);
+  heartbeatCount += 1;
+  const heap =
+    heartbeatCount % 10 === 0
+      ? (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory
+          ?.usedJSHeapSize
+      : undefined;
+  ipcRenderer.send(IpcChannels.RENDERER_HEARTBEAT_CHANNEL, heap);
 }, RENDERER_HEARTBEAT_INTERVAL_MS);
 const SNAP_SHOT_EVENT_TYPES = new Set([
   "requested",
@@ -166,8 +176,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getLocalEnvironmentBearerToken: () =>
     ipcRenderer.invoke(IpcChannels.GET_LOCAL_ENVIRONMENT_BEARER_TOKEN_CHANNEL),
-  getLocalEnvironmentEnabled: () =>
-    ipcRenderer.sendSync(IpcChannels.GET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL) !== false,
+  getLocalEnvironmentEnabled: () => localEnvironmentEnabled,
   setLocalEnvironmentEnabled: (enabled) =>
     ipcRenderer.invoke(IpcChannels.SET_LOCAL_ENVIRONMENT_ENABLED_CHANNEL, enabled),
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),
