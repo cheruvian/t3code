@@ -171,6 +171,47 @@ it("keeps pending requests discoverable after dismissal without reopening on an 
     .toBeVisible();
 });
 
+it("keeps a long credential list scrolled when the broker publishes a snapshot", async () => {
+  const request: CredentialBrokerState["requests"][number] = {
+    requestId: "scroll-request",
+    state: "pending",
+    field: "login",
+    label: "Sign in",
+    reason: "Select a login",
+    clientClaim: "test",
+    ttlSeconds: 60,
+    approvalDeadline: null,
+    argv: ["test"],
+    cwd: "/test",
+    site: "example.test",
+    candidates: Array.from({ length: 60 }, (_, i) => ({
+      id: String(i),
+      name: `Login ${i}`,
+      hosts: ["example.test"],
+    })),
+  };
+  const state: CredentialBrokerState = {
+    status: "ready",
+    mode: "test",
+    requests: [request],
+    grants: [],
+    notices: [],
+  };
+  mocks.run.mockReset();
+  mocks.run.mockResolvedValue({ _tag: "Success" });
+  mocks.allowed = new Set(["environment"]);
+  mocks.results = new Map([["environment", AsyncResult.success(state)]]);
+  await using screen = await render(<CredentialBrokerCoordinator />);
+  const results = page.getByRole("radiogroup");
+  await expect.element(results).toBeVisible();
+  const list = results.element().parentElement!;
+  expect(getComputedStyle(list).overscrollBehaviorY).toBe("contain");
+  list.scrollTop = 320;
+  mocks.results.set("environment", AsyncResult.success({ ...state }));
+  await screen.rerender(<CredentialBrokerCoordinator />);
+  expect(results.element().parentElement?.scrollTop).toBe(320);
+});
+
 it("shows account filters and requires a new credential selection after they are cleared", async () => {
   const request: CredentialBrokerState["requests"][number] = {
     requestId: "filtered-request",

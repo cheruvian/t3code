@@ -243,7 +243,7 @@ function EnvironmentBroker({
                   : "Manage your vault and saved permissions."}
             </DialogDescription>
           </DialogHeader>
-          <DialogPanel>
+          <DialogPanel scrollFade={false}>
             <div className="space-y-4">
               <Select
                 value={environmentId}
@@ -891,7 +891,7 @@ function ApprovalCard({
                       : "Finding credentials…"}
                   </p>
                 ) : request.candidates.length > 0 ? (
-                  <div className="max-h-56 overflow-y-auto rounded-lg border">
+                  <div className="max-h-56 overflow-y-auto overscroll-y-contain rounded-lg border">
                     <RadioGroup
                       value={selection ?? ""}
                       onValueChange={(value) =>
