@@ -59,7 +59,7 @@ const readonlyBrowserTool = <T extends Tool.Any>(tool: T): T =>
 
 const PreviewStatusTool = Tool.make("preview_status", {
   description:
-    "Report whether a collaborative browser tab is automation-capable, including its control owner, pending dialog, URL, title, viewer subscriptions, desktop attachment, loading state, viewport mode, and measured CSS-pixel size. On server hosts, visible means a viewer stream is subscribed, not that the desktop Browser panel is shown. available=true with visible=false still permits automation; screenshots do not prove panel visibility. visibility reports streamSubscriberCount and desktopAttached separately; actual human visibility is unknown. Pass tabId to inspect a specific tab; omit it to use this agent session's current tab, or the tab the user is viewing when you have none. Server hosts also list every tab in the thread (tabs) with its owner, including tabs the user opened, and the browser profiles preview_open accepts. You can read any listed tab; act only on your own tabs, or on an unclaimed tab while no human controls it.",
+    "Report whether a collaborative browser tab is automation-capable, including its control owner, pending dialog, URL, title, viewer subscriptions, desktop attachment, loading state, viewport mode, and measured CSS-pixel size. On server hosts, visible means a viewer stream is subscribed, not that the desktop Browser panel is shown. available=true with visible=false still permits automation; screenshots do not prove panel visibility. visibility reports streamSubscriberCount and desktopAttached separately; actual human visibility is unknown. If there is no tab, use preview_open. Pass tabId to inspect a specific tab; omit it to use this agent session's current tab, or the tab the user is viewing when you have none. Server hosts also list every tab in the thread (tabs) with its owner, including tabs the user opened, and the browser profiles preview_open accepts. You can read any listed tab; act only on your own tabs, or on an unclaimed tab while no human controls it.",
   parameters: PreviewAutomationTabTargetInput,
   success: PreviewAutomationStatus,
   failure: PreviewToolFailure,
@@ -93,7 +93,7 @@ const PreviewOpenTool = browserTool(
 const PreviewDialogTool = browserTool(
   Tool.make("preview_dialog", {
     description:
-      "Accept or dismiss the dialog `preview_status` reports. Pass `promptText` to accept a prompt. Needs your own tab, or an unclaimed one. Desktop hosts may not support this.",
+      "Answer `preview_status` dialogs with `promptText` for prompts. HTTP sign-in is user-only. Dismiss it with its `authChallengeId`.",
     parameters: PreviewAutomationDialogInput,
     success: PreviewAutomationStatus,
     failure: PreviewToolFailure,
@@ -213,7 +213,11 @@ const PreviewRecordingStartTool = safeBrowserTool(
   Tool.make("preview_recording_start", {
     description: "Start recording the chosen tab.",
     parameters: PreviewAutomationTabTargetInput,
-    success: Schema.Struct({ ...PreviewAutomationRecordingStatus.fields, ...presentationFields }),
+    success: Schema.Struct({
+      ...PreviewAutomationRecordingStatus.fields,
+      maxSizeBytes: Schema.Int,
+      ...presentationFields,
+    }),
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Start browser recording"),

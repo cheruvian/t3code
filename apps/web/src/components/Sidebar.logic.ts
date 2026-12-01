@@ -1,7 +1,11 @@
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
-import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
+import { threadKey as threadEntityKey } from "@t3tools/client-runtime/state/entities";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadWorkingStartedAt,
+} from "@t3tools/client-runtime/state/models";
+import { isShownUnderParent, movedThreadCopyKeys } from "@t3tools/client-runtime/state/threads";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
@@ -707,13 +711,14 @@ export async function deleteSelectedThreadEntries<
 export function filterSidebarV2VisibleThreads<
   T extends Pick<SidebarThreadSummary, "archivedAt" | "environmentId" | "id" | "lineage"> & {
     projectId: string;
+    handoff?: SidebarThreadSummary["handoff"];
   },
 >(
   threads: readonly T[],
   scopedProjectKeys: ReadonlySet<string> | null,
   delegatedUnderParent: ReadonlySet<string>,
 ): T[] {
-  return threads.filter(
+  const listed = threads.filter(
     (thread) =>
       thread.archivedAt === null &&
       !isShownUnderParent(
@@ -723,6 +728,14 @@ export function filterSidebarV2VisibleThreads<
       ) &&
       (scopedProjectKeys === null ||
         scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
+  );
+  // Only a continuation the sidebar lists hides its source; otherwise both would vanish.
+  const movedCopies = movedThreadCopyKeys(listed);
+  return listed.filter(
+    (thread) =>
+      !movedCopies.has(
+        threadEntityKey({ environmentId: thread.environmentId, threadId: thread.id }),
+      ),
   );
 }
 
@@ -770,6 +783,7 @@ type ThreadStatusInput = Pick<
   | "interactionMode"
   | "latestRun"
   | "runtime"
+  | "connectionPhase"
 > & {
   lastVisitedAt?: string | null | undefined;
   pendingBackgroundTasks?: SidebarThreadSummary["pendingBackgroundTasks"] | undefined;
@@ -1062,6 +1076,9 @@ export function isContextMenuPointerDown(input: {
 
 // ── Sidebar v2 status model ───────────────────────────────────────── Six visual states, three colors: color is reserved for "act now" (approval), "in motion" (working), and "broken" (failed). Ready is the unlabeled resting state — the agent stopped and is waiting on the user, whether it finished, asked a question, or proposed a plan. Waiting (runtime status "idle") is the agent stopped with background work that will wake it (subagents, monitors): not the user's turn yet, so it renders grey like working, not as a false Done. Commands it left running, such as a dev server, do not hold the thread; it reads as ready. Unread completion is tracked separately: it describes whether a ready thread needs attention, not what the thread is currently doing.
 export type SidebarThreadStatus =
+  | "connecting"
+  | "reconnecting"
+  | "offline"
   | "approval"
   | "input"
   | "request"
@@ -1104,6 +1121,7 @@ type SidebarThreadStatusInput = Pick<
   | "pendingGuestMessageCount"
   | "runtime"
   | "blockedOnThreadWait"
+  | "connectionPhase"
 > &
   Partial<Pick<ThreadStatusInput, "latestRun" | "lastVisitedAt" | "pendingBackgroundTasks">>;
 
@@ -1128,6 +1146,8 @@ export function resolveSidebarThreadStatus(thread: SidebarThreadStatusInput): Si
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return "request";
   }
+  const connectionStatus = resolveThreadConnectionStatus(thread);
+  if (connectionStatus !== null) return connectionStatus;
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }
@@ -1496,6 +1516,21 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
+  const connectionStatus = resolveThreadConnectionStatus(thread);
+  if (connectionStatus !== null) {
+    return {
+      label:
+        connectionStatus === "connecting"
+          ? msg("Connecting")
+          : connectionStatus === "reconnecting"
+            ? msg("Reconnecting")
+            : msg("Offline"),
+      colorClass: "text-sidebar-muted-foreground",
+      dotClass: "bg-sidebar-muted-foreground",
+      pulse: false,
+    };
+  }
+
   if (
     (thread.runtime?.status === "running" && thread.blockedOnThreadWait !== true) ||
     thread.runtime?.status === "waiting"
@@ -1528,7 +1563,11 @@ export function resolveThreadStatusPill(input: {
     pulse: false,
   };
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) && !hasUnreadMonitorCompletion(thread)) return waiting;
+  if (
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
+    !hasUnreadMonitorCompletion(thread)
+  )
+    return waiting;
 
   // A failed run goes to the inbox even while background work holds the thread.
   if (hasUnseenRunFailure(thread)) {

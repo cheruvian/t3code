@@ -64,6 +64,7 @@ function session(client: WsRpcProtocolClient, serverVersion = "1.0.0"): RpcSessi
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
 }

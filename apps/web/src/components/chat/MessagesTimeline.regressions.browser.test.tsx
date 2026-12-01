@@ -207,7 +207,7 @@ vi.mock("@legendapp/list/react", async () => {
     );
   };
 
-  return { LegendList, useSyncLayout: () => (update: () => void) => update() };
+  return { LegendList, useSyncLayout: () => () => {} };
 });
 
 import { MessagesTimeline } from "./MessagesTimeline";
@@ -1099,7 +1099,9 @@ describe("MessagesTimeline", () => {
       />,
     );
 
-    const body = new DOMParser().parseFromString(markup, "text/html").querySelector(".user-message-markdown");
+    const body = new DOMParser()
+      .parseFromString(markup, "text/html")
+      .querySelector(".user-message-markdown");
     expect(body?.querySelector("global-agent-instructions, nested")).toBeNull();
     expect(body?.textContent).toContain('<global-agent-instructions scope="workspace">');
     expect(body?.textContent).toContain('Before <nested data-value="a&b">inside</nested> after');
@@ -1129,7 +1131,9 @@ describe("MessagesTimeline", () => {
 
     const doc = new DOMParser().parseFromString(markup, "text/html");
     expect(doc.querySelector("code[data-inline-code]")?.textContent).toBe('<tag attr="x">');
-    expect(doc.querySelector("pre code")?.textContent?.trimEnd()).toBe('<root><child enabled="true" /></root>');
+    expect(doc.querySelector("pre code")?.textContent?.trimEnd()).toBe(
+      '<root><child enabled="true" /></root>',
+    );
   });
 
   it("does not render markdown title attributes in user messages", async () => {
@@ -1148,7 +1152,11 @@ describe("MessagesTimeline", () => {
 
     expect(markup).toContain('href="https://example.com"');
     expect(markup).toContain('src="https://example.com/image.png"');
-    expect(new DOMParser().parseFromString(markup, "text/html").querySelector(".user-message-markdown [title]")).toBeNull();
+    expect(
+      new DOMParser()
+        .parseFromString(markup, "text/html")
+        .querySelector(".user-message-markdown [title]"),
+    ).toBeNull();
   });
 
   it("renders unsafe user HTML as inert source text", async () => {
@@ -1276,7 +1284,6 @@ describe("MessagesTimeline", () => {
     expect(fadedMarkup).toContain('class="h-[var(--workspace-titlebar-scroll-fade-height)]"');
     expect(fadedMarkup).toContain("topbar-scroll-fade");
   });
-
 
   it("treats the follow re-arm band above the content bottom as the live edge", async () => {
     setup();
@@ -2981,7 +2988,7 @@ describe("MessagesTimeline", () => {
     expect(screen.container.querySelectorAll('div[aria-expanded="true"]')).toHaveLength(0);
   });
   it.each([true, false])(
-    "keeps the end in view when tool output toggles only at the end: %s",
+    "keeps the reader in place when tool output changes height, initially at end: %s",
     async (isAtEnd) => {
       setup();
       const frames = new Map<number, FrameRequestCallback>();
@@ -3033,11 +3040,11 @@ describe("MessagesTimeline", () => {
         // The rows grow or shrink once the list measures them.
         viewport.scrollHeight = scrollHeight;
         await flushFrame();
-        expect(viewport.scrollTop).toBe(isAtEnd ? scrollHeight : 400);
-        // Tool output that renders late is pinned before the next frame.
+        expect(viewport.scrollTop).toBe(400);
+        // Late output also leaves the reading position alone.
         viewport.scrollHeight = scrollHeight + 200;
         await act(() => legendListTestState.onItemSizeChanged?.());
-        expect(viewport.scrollTop).toBe(isAtEnd ? scrollHeight + 200 : 400);
+        expect(viewport.scrollTop).toBe(400);
         await flushFrame();
         await flushFrame();
         viewport.scrollTop = 400;

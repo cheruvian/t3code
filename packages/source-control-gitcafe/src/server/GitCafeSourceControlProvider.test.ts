@@ -125,7 +125,7 @@ describe("GitCafeSourceControlProvider", () => {
       return Effect.succeed(
         HttpClientResponse.fromWeb(
           request,
-          new Response(encodeJson({ name: "project", defaultBranch: "trunk" })),
+          new Response(encodeJson({ name: "project", defaultBranch: "trunk\u00a0" })),
         ),
       );
     });
@@ -141,7 +141,10 @@ describe("GitCafeSourceControlProvider", () => {
     return Effect.gen(function* () {
       const provider = yield* GitCafeSourceControlProvider.make;
       assert.strictEqual(provider.kind, "gitcafe");
-      assert.strictEqual(yield* provider.getDefaultBranch({ cwd: "/repo", context }), "trunk");
+      assert.strictEqual(
+        yield* provider.getDefaultBranch({ cwd: "/repo", context }),
+        "trunk\u00a0",
+      );
       assert.deepStrictEqual(
         yield* provider.getRepositoryCloneUrls({ cwd: "/repo", context, repository: remoteUrl }),
         {
@@ -250,7 +253,7 @@ describe("GitCafeSourceControlProvider", () => {
               state: "open",
               draft: false,
               sourceBranch: "feature",
-              targetBranch: "main",
+              targetBranch: "main\u00a0",
               headOid: null,
               updatedAt: null,
               sourceRepo: { owner: "fork", name: "project" },
@@ -283,6 +286,12 @@ describe("GitCafeSourceControlProvider", () => {
         });
       }
       assert.deepStrictEqual(remotes, [expected, expected]);
+      const pull = yield* provider.getChangeRequest({
+        cwd: "/repo",
+        reference: "https://git.cafe/team/project/pulls/7",
+        ...(context === undefined ? {} : { context }),
+      });
+      assert.strictEqual(pull.baseRefName, "main\u00a0");
     }).pipe(
       Effect.provide(
         Layer.merge(GitCafeApi.layer, NoFiles).pipe(

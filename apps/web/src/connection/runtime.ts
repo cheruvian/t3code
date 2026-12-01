@@ -47,6 +47,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
     Connection.layerWithOptions({
       environmentThemes: true,
       usageLimitSources: true,
+      hostPressure: true,
       usageLimitsCommand: true,
       ...(browserDeviceTypeValue === "mobile" || browserDeviceTypeValue === "tablet"
         ? { missedPongLimit: 5 }

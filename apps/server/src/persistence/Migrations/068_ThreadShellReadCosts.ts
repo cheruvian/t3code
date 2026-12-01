@@ -65,7 +65,7 @@ export default Effect.gen(function* () {
   yield* sql`
     CREATE INDEX orchestration_v2_messages_latest_authored_idx
     ON orchestration_v2_projection_messages(thread_id, updated_at DESC, message_id DESC)
-    WHERE role = 'user' AND json_extract(payload_json, '$.createdBy') = 'user'
+    WHERE role = 'user' AND json_valid(payload_json) AND json_extract(payload_json, '$.createdBy') = 'user'
   `;
   yield* sql`
     CREATE INDEX orchestration_v2_items_latest_failure_idx

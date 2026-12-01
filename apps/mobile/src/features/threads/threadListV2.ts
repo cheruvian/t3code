@@ -12,7 +12,10 @@ import {
 } from "@t3tools/client-runtime/state/thread-settled";
 import { hasUnseenRunFailure } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
+import {
+  resolveThreadConnectionStatus,
+  resolveThreadProviderStack,
+} from "@t3tools/client-runtime/state/models";
 import {
   threadSearchMatchKey,
   threadSearchSubject,
@@ -49,7 +52,6 @@ import {
   type PendingThreadOrder,
 } from "./threadOrder";
 
-
 export { snoozeWakeLabel };
 
 /** Working section beta: when this device saw each thread leave the Working
@@ -57,25 +59,17 @@ export { snoozeWakeLabel };
     inbox the same way and the order survives screens that unmount. */
 export const threadListInboxReturns = createInboxReturnTracker();
 
-/**
- * Provider drivers for a row's trailing icon stack, back to front. Instances
- * missing from the environment's config are skipped, and an unresolved
- * current provider yields nothing so the row never draws a stale stack.
- */
-export function resolveThreadListV2ProviderDrivers(
+export function resolveThreadListV2ProviderStack(
   thread: Pick<EnvironmentThreadShell, "providerInstanceHistory" | "modelSelection" | "runtime">,
   providers: ReadonlyArray<ThreadListProvider> | undefined,
-): ReadonlyArray<string> {
+): ReadonlyArray<ThreadListProvider> {
   if (providers === undefined) return [];
-  const stack = resolveThreadProviderStack(thread);
-  const drivers = stack.flatMap((instanceId) => {
-    const driver = providers.find((provider) => provider.instanceId === instanceId)?.driver;
-    return driver === undefined ? [] : [driver];
+  const stack = resolveThreadProviderStack(thread).flatMap((instanceId) => {
+    const provider = providers.find((candidate) => candidate.instanceId === instanceId);
+    return provider === undefined ? [] : [provider];
   });
-  const currentDriver = providers.find(
-    (provider) => provider.instanceId === stack[stack.length - 1],
-  )?.driver;
-  return currentDriver === undefined ? [] : drivers;
+  const currentInstanceId = thread.runtime?.providerInstanceId ?? thread.modelSelection.instanceId;
+  return stack.at(-1)?.instanceId === currentInstanceId ? stack : [];
 }
 
 /**
@@ -83,6 +77,9 @@ export function resolveThreadListV2ProviderDrivers(
  * Unattended commands such as dev servers remain ready.
  */
 export type ThreadListV2Status =
+  | "connecting"
+  | "reconnecting"
+  | "offline"
   | "approval"
   | "input"
   | "request"
@@ -110,6 +107,30 @@ export function resolveThreadListV2SnoozePresets(
   return input.secondary === "snooze"
     ? resolveSnoozePresets(new Date(input.now), presetOptions(input.presets), resolve)
     : [];
+}
+
+export function resolveThreadListV2SnoozePresetsByEnvironment(
+  presetsByEnvironment: ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePresetSetting> | undefined>,
+  now: string,
+  resolve: MessageResolver,
+  // Keep the memo keyed to the catalog even if its resolver retains its identity.
+  _locale: string,
+): ReadonlyMap<EnvironmentId, ReadonlyArray<SnoozePreset>> {
+  const bySettings = new Map<
+    ReadonlyArray<SnoozePresetSetting> | undefined,
+    ReadonlyArray<SnoozePreset>
+  >();
+  const date = new Date(now);
+  return new Map(
+    Array.from(presetsByEnvironment, ([environmentId, settings]) => {
+      let presets = bySettings.get(settings);
+      if (!presets) {
+        presets = resolveSnoozePresets(date, presetOptions(settings), resolve);
+        bySettings.set(settings, presets);
+      }
+      return [environmentId, presets];
+    }),
+  );
 }
 
 function presetOptions(presets: ReadonlyArray<SnoozePresetSetting> | undefined) {
@@ -300,6 +321,7 @@ export function resolveThreadListV2Status(
     | "pendingGuestMessageCount"
     | "runtime"
     | "blockedOnThreadWait"
+    | "connectionPhase"
   > &
     Partial<Pick<EnvironmentThreadShell, "pendingBackgroundTasks" | "latestRun" | "lastVisitedAt">>,
 ): ThreadListV2Status {
@@ -313,6 +335,8 @@ export function resolveThreadListV2Status(
   if ((thread.pendingGuestMessageCount ?? 0) > 0) {
     return "request";
   }
+  const connectionStatus = resolveThreadConnectionStatus(thread);
+  if (connectionStatus !== null) return connectionStatus;
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) {
     return "waiting";
   }
@@ -343,6 +367,18 @@ export function resolveThreadListV2Status(
     return thread.runtime.lastErrorClass === "usage_limit" ? "limited" : "failed";
   }
   return "ready";
+}
+
+export function threadListV2ShowMoreAccessibilityLabel(
+  hiddenCount: number,
+  resolve: MessageResolver = m,
+): string {
+  return resolve(
+    msg(
+      "{count, plural, one {Show {count} more settled thread} other {Show {count} more settled threads}}",
+    ),
+    { count: Math.min(hiddenCount, THREAD_LIST_V2_SETTLED_PAGE_COUNT) },
+  );
 }
 
 export function threadListV2RowAccessibilityLabel(
@@ -411,9 +447,11 @@ export function sortThreadsForListV2<
   return [...threads].sort((left, right) => {
     const a = keys.get(left)!;
     const b = keys.get(right)!;
-    return (a < b ? -1 : a > b ? 1 : 0) ||
+    return (
+      (a < b ? -1 : a > b ? 1 : 0) ||
       left.id.localeCompare(right.id) ||
-      (left.environmentId ?? "").localeCompare(right.environmentId ?? "");
+      (left.environmentId ?? "").localeCompare(right.environmentId ?? "")
+    );
   });
 }
 

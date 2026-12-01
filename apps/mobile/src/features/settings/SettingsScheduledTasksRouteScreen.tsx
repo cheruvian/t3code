@@ -7,7 +7,7 @@ import {
   clampManagedRuntimeMode,
   resolveProjectProviderInstanceEnabled,
 } from "@t3tools/contracts";
-import { readEnvironmentScope, usePreparedConnection } from "../../state/session";
+import { readEnvironmentScope } from "../../state/session";
 import type {
   EnvironmentId,
   ProjectId,
@@ -20,6 +20,7 @@ import {
   MAX_WEBHOOK_FILTERS,
   resolveEnvironmentMachineKind,
   scheduledTaskThreadMode,
+  trimAsciiWhitespace,
 } from "@t3tools/contracts";
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import type { MenuAction } from "@react-native-menu/menu";
@@ -47,6 +48,7 @@ import { useFocusEffect, useNavigation, usePreventRemove } from "@react-navigati
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { AppState, Platform, Pressable, TextInput as RNTextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
 import { Button } from "../../components/ui/Button";
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -61,6 +63,7 @@ import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
+import { usePreparedConnection } from "../../state/session";
 import { buildModelOptions } from "../../lib/modelOptions";
 import { withImplicitFastModeSelection } from "../../lib/providerOptions";
 import { useProjects, useEnvironmentServerConfig } from "../../state/entities";
@@ -98,6 +101,7 @@ import {
   formatNextScheduledTaskRun,
   formatScheduledTaskInterval,
 } from "./scheduledTaskPresentation";
+
 type ScheduledTaskRoutes = {
   SettingsScheduledTaskNew: undefined;
   SettingsScheduledTaskEdit: undefined;
@@ -145,22 +149,30 @@ function describeSchedule(
     ? resolve(msg("{days} at {time}", { days, time }))
     : resolve(msg("{days} at {time} {zone}", { days, time, zone }));
 }
+
+// A stored wall time names no date or zone, so format it in UTC where nothing can shift it.
 function formatTime(value: string): string {
   const [hours, minutes] = value.split(":").map(Number);
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return value;
-  const time = new Date();
-  time.setHours(hours ?? 9, minutes ?? 0, 0, 0);
-  return time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return new Date(Date.UTC(2000, 0, 1, hours ?? 9, minutes ?? 0)).toLocaleTimeString([], {
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 }
+
 function formatRunAtDate(value: Date): string {
   return value.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
 }
+
 function formatRunAtTime(value: Date): string {
   return value.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
+
 function timePickerValue(value: string): Date {
   const [hours, minutes] = value.split(":").map(Number);
-  const time = new Date();
+  // Native pickers read local hours, and 2000-01-01 has no DST change in any zone, unlike today.
+  const time = new Date(2000, 0, 1);
   time.setHours(
     Number.isInteger(hours) ? (hours ?? 9) : 9,
     Number.isInteger(minutes) ? (minutes ?? 0) : 0,
@@ -189,6 +201,7 @@ function repeatLabel(
       .join(", ") || resolve(msg("Choose days"))
   );
 }
+
 function FormField(props: {
   readonly label: string;
   readonly value: string;
@@ -219,6 +232,7 @@ function FormField(props: {
     </View>
   );
 }
+
 function SelectRow(props: {
   readonly label: string;
   readonly value: string;
@@ -284,6 +298,7 @@ function SelectRow(props: {
     </Menu>
   );
 }
+
 function WebhookFilterRows(props: {
   readonly filters: ReadonlyArray<WebhookFilterDraft>;
   readonly disabled: boolean;
@@ -382,6 +397,7 @@ function WebhookFilterRows(props: {
     </>
   );
 }
+
 function PickerRow(props: {
   readonly label: string;
   readonly value: string;
@@ -422,13 +438,14 @@ function PickerRow(props: {
     </Pressable>
   );
 }
+
 export function SettingsScheduledTasksRouteScreen() {
   const gt = useGT();
   const [now, setNow] = useState(Date.now);
   useFocusEffect(() => {
     const updateNow = () => setNow(Date.now());
     updateNow();
-    const timer = setInterval(updateNow, 60000);
+    const timer = setInterval(updateNow, 60_000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") updateNow();
     });
@@ -453,6 +470,7 @@ export function SettingsScheduledTasksRouteScreen() {
     resetEditor();
     navigation.navigate("SettingsScheduledTaskNew");
   };
+
   return (
     <SettingsScreen
       title={gt("Scheduled tasks")}
@@ -511,16 +529,19 @@ export function SettingsScheduledTasksRouteScreen() {
     </SettingsScreen>
   );
 }
+
 // The "New task" action and takeScheduledTaskNewLink clear the editor before
 // this screen opens, so it starts from the default target.
 export function SettingsScheduledTaskNewRouteScreen() {
   const gt = useGT();
   return <SettingsScheduledTaskEditorScreen title={gt("New scheduled task")} />;
 }
+
 export function SettingsScheduledTaskEditRouteScreen() {
   const gt = useGT();
   return <SettingsScheduledTaskEditorScreen title={gt("Edit scheduled task")} />;
 }
+
 function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }) {
   const gt = useGT();
   const {
@@ -685,6 +706,7 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
     </SettingsScreen>
   );
 }
+
 function TaskForm({
   environmentId,
   environmentLabel,
@@ -730,7 +752,7 @@ function TaskForm({
           project.id === draft.task?.projectId),
     )
     .sort((left, right) => Number(right.pinnedAt != null) - Number(left.pinnedAt != null));
-  const automaticBaseRef = draft.workspace === "worktree" && !draft.baseRef.trim();
+  const automaticBaseRef = draft.workspace === "worktree" && !trimAsciiWhitespace(draft.baseRef);
   const automaticBaseRefCwd = automaticBaseRef
     ? (projects.find((project) => project.id === draft.projectId)?.workspaceRoot ?? null)
     : null;
@@ -772,11 +794,13 @@ function TaskForm({
   const environmentUnavailable = !availableTargets.some(
     (target) => target.environmentId === environmentId,
   );
+
   const failure = (title: string, result: AtomCommandResult<unknown, unknown>) => {
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       Dialog.alert(title, String(squashAtomCommandFailure(result)));
     }
   };
+
   const offersOnce =
     config?.environment.capabilities.oneTimeSchedules === true ||
     draft.task?.schedule.type === "once";
@@ -894,6 +918,7 @@ function TaskForm({
     }
     onSaved();
   };
+
   return (
     <View className="gap-5">
       <View
@@ -1162,7 +1187,7 @@ function TaskForm({
                     mode,
                     runAt:
                       mode === "once" && !current.schedule.runAt
-                        ? new Date(Math.ceil(Date.now() / 3600000) * 3600000).toISOString()
+                        ? new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000).toISOString()
                         : current.schedule.runAt,
                   },
                 }));
@@ -1424,7 +1449,7 @@ function TaskForm({
                   <T>Intervals must be at least 1 minute. Update this interval before saving.</T>
                 </Text>
               ) : draft.task?.schedule.type === "interval" &&
-                draft.task.schedule.everyMs < 60000 ? (
+                draft.task.schedule.everyMs < 60_000 ? (
                 <Text className="px-4 pb-3 text-sm text-foreground-muted">
                   <T>
                     This task previously ran more than once per minute. Saving requires an interval
@@ -1470,6 +1495,7 @@ function TaskForm({
     </View>
   );
 }
+
 function WebhookScheduleDetails({
   environmentId,
   task,
@@ -1568,6 +1594,7 @@ function WebhookScheduleDetails({
     </View>
   );
 }
+
 function EnvironmentTasks({
   environment,
   now,
@@ -1610,6 +1637,7 @@ function EnvironmentTasks({
       Dialog.alert(title, String(squashAtomCommandFailure(result)));
     }
   };
+
   const act = async (task: ScheduledTask, action: "run" | "toggle" | "delete") => {
     if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return;
     const result =
@@ -1627,6 +1655,7 @@ function EnvironmentTasks({
       result,
     );
   };
+
   return (
     <SettingsSection
       title={environment.label}

@@ -65,6 +65,7 @@ vi.mock("react-native-enriched-markdown", async () => {
 
 const style: NativeMarkdownTextStyle = {
   color: "#eee",
+  monoFontFamily: "ui-monospace",
   strongColor: "#fff",
   mutedColor: "#aaa",
   linkColor: "#00f",

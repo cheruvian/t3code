@@ -1,7 +1,7 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 
 import { cn } from "~/lib/utils";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 
 /** Canonical connection-phase → dot color mapping shared by every status dot. */
 export function connectionPhaseDotClassName(phase: EnvironmentConnectionPhase): string {
@@ -66,12 +66,5 @@ export function ConnectionStatusDot({
     </button>
   );
 
-  return (
-    <Tooltip>
-      <TooltipTrigger render={dot} />
-      <TooltipPopup side="top" className="whitespace-pre-wrap">
-        {tooltipText}
-      </TooltipPopup>
-    </Tooltip>
-  );
+  return <SharedTooltipTrigger render={dot} label={tooltipText} className="whitespace-pre-wrap" />;
 }

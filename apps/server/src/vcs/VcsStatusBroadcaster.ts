@@ -374,33 +374,98 @@ export const make = Effect.gen(function* () {
   const watchHead = Effect.fnUntraced(function* (cwd: string, ready: Deferred.Deferred<void>) {
     const headPath = yield* workflow.headPath(cwd);
     if (headPath === null) return;
-    const directory = path.dirname(headPath);
-    yield* fs.watch(directory, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) }).pipe(
-      Stream.takeUntilEffect((event) =>
-        event._tag === "Remove"
-          ? fs.exists(directory).pipe(Effect.map((exists) => !exists))
-          : Effect.succeed(false),
-      ),
-      Stream.filter((event) => path.basename(event.path) === "HEAD"),
-      Stream.tap(() =>
-        Effect.sync(() => {
-          branchConfirmedUnder.delete(cwd);
-          headGenerations.set(cwd, (headGenerations.get(cwd) ?? 0) + 1);
+    const headDirectory = path.dirname(headPath);
+    const isDir = (dir: string) =>
+      fs.stat(dir).pipe(
+        Effect.map((info) => info.type === "Directory"),
+        Effect.orElseSucceed(() => false),
+      );
+    const reftableDirs: Array<string> = [];
+    const headReftable = path.resolve(headDirectory, "reftable");
+    if (yield* isDir(headReftable)) {
+      reftableDirs.push(headReftable);
+      const common = yield* fs.readFileString(path.join(headDirectory, "commondir")).pipe(
+        Effect.map((v) => (v.trim() ? path.resolve(headDirectory, v.trim(), "reftable") : null)),
+        Effect.orElseSucceed(() => null),
+      );
+      if (common && common !== headReftable && (yield* isDir(common))) reftableDirs.push(common);
+    }
+    const readyDirs = new Set<string>();
+    const markReady = (dir: string) => {
+      readyDirs.add(dir);
+      if (readyDirs.size >= 1 + reftableDirs.length) Deferred.doneUnsafe(ready, Exit.void);
+    };
+    const watchReftable = (dir: string) =>
+      fs.watch(dir, { onReady: () => markReady(dir) }).pipe(
+        Stream.takeUntilEffect((e) =>
+          e._tag === "Remove"
+            ? fs.exists(dir).pipe(Effect.map((ok) => !ok))
+            : Effect.succeed(false),
+        ),
+        Stream.filter((e) => path.basename(e.path) === "tables.list" && e._tag !== "Remove"),
+        Stream.catchIf(
+          (e) => e.reason._tag === "NotFound",
+          () => Stream.empty,
+        ),
+        Stream.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Stream.failCause(cause)
+            : Stream.drain(
+                Stream.fromEffect(
+                  Effect.logWarning("VCS reftable watch failed", {
+                    cwdLength: cwd.length,
+                    ...remoteRefreshFailureDiagnostics(cause),
+                  }),
+                ),
+              ),
+        ),
+        Stream.ensuring(Effect.sync(() => markReady(dir))),
+      );
+    // Git replaces HEAD by renaming HEAD.lock, which a watch on the file itself would lose.
+    yield* fs
+      .watch(headDirectory, {
+        onReady: () => markReady(headDirectory),
+      })
+      .pipe(
+        // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
+        Stream.takeUntilEffect((event) =>
+          event._tag === "Remove"
+            ? fs.exists(headDirectory).pipe(Effect.map((exists) => !exists))
+            : Effect.succeed(false),
+        ),
+        // Commits rewrite index; soft resets and other ref moves through HEAD unlink HEAD.lock
+        // after updating the branch ref (filtering to Remove avoids firing while the lock is held).
+        Stream.filter((event) => {
+          const name = path.basename(event.path);
+          return (
+            name === "HEAD" || name === "index" || (name === "HEAD.lock" && event._tag === "Remove")
+          );
         }),
-      ),
-      Stream.buffer({ capacity: 1, strategy: "sliding" }),
-      Stream.mapEffect(() => readAndPublishBranch(cwd).pipe(Effect.retry(headRefreshRetry))),
-      Stream.buffer({ capacity: 1, strategy: "sliding" }),
-      Stream.runForEach(() =>
-        detailedSubscribers.has(cwd)
-          ? Effect.gen(function* () {
-              const cached = yield* getCachedStatus(cwd);
-              yield* refreshLocalStatusCore(cwd, true);
-              if (cached?.remote) yield* refreshRemoteStatus(cwd, { refreshUpstream: false });
-            }).pipe(Effect.retry(headRefreshRetry))
-          : Effect.void,
-      ),
-    );
+        // Reftable repos keep a static HEAD placeholder and replace tables.list (and commondir's in worktrees).
+        (headEvents) =>
+          reftableDirs.reduce(
+            (merged, dir) => Stream.merge(merged, watchReftable(dir), { haltStrategy: "left" }),
+            headEvents,
+          ),
+        Stream.tap(() =>
+          Effect.sync(() => {
+            branchConfirmedUnder.delete(cwd);
+            headGenerations.set(cwd, (headGenerations.get(cwd) ?? 0) + 1);
+          }),
+        ),
+        Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        Stream.mapEffect(() => readAndPublishBranch(cwd).pipe(Effect.retry(headRefreshRetry))),
+        Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        Stream.runForEach(() =>
+          detailedSubscribers.has(cwd)
+            ? Effect.gen(function* () {
+                const cached = yield* getCachedStatus(cwd);
+                yield* refreshLocalStatusCore(cwd, true);
+                if (cached?.remote) yield* refreshRemoteStatus(cwd, { refreshUpstream: false });
+              }).pipe(Effect.retry(headRefreshRetry))
+            : Effect.void,
+        ),
+      );
   });
   const retainHeadWatcher = Effect.fn("VcsStatusBroadcaster.retainHeadWatcher")(function* (
     cwd: string,
@@ -580,10 +645,7 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  const getCompatibleCachedRemote = (
-    local: VcsStatusLocalResult,
-    cached: CachedVcsStatus | null,
-  ) =>
+  const getCompatibleCachedRemote = (local: VcsStatusLocalResult, cached: CachedVcsStatus | null) =>
     cached?.remote?.remoteRefName === local.refName && cached.remote.remoteIsRepo === local.isRepo
       ? cached.remote
       : null;
@@ -615,12 +677,24 @@ export const make = Effect.gen(function* () {
     "VcsStatusBroadcaster.observeRemoteStatusWithinLock",
   )(function* (
     cwd: string,
-    options?: { readonly refreshUpstream?: boolean; readonly refreshMissingPullRequest?: boolean },
+    options?: {
+      readonly refreshUpstream?: boolean;
+      readonly refreshMissingPullRequest?: boolean;
+      readonly pollStamp?: Ref.Ref<string | null>;
+    },
     knownLocal?: VcsStatusLocalResult,
   ) {
     let expectedRevision = (yield* getCachedStatus(cwd))?.revision ?? 0;
     const branchEpoch = branchEpochs.get(cwd) ?? 0;
-    const localBefore = knownLocal ?? (yield* readLocalStatus(cwd));
+    const cachedLocal = options?.pollStamp
+      ? (yield* getCachedStatus(cwd))?.local?.value
+      : undefined;
+    const branchBefore = options?.pollStamp ? yield* workflow.currentBranch(cwd) : undefined;
+    const localBefore =
+      knownLocal ??
+      (cachedLocal && branchBefore === cachedLocal.refName
+        ? cachedLocal
+        : yield* readLocalStatus(cwd));
     const effectiveOptions = options ?? {
       refreshUpstream: !Duration.isZero(yield* automaticFetchInterval),
     };
@@ -630,9 +704,31 @@ export const make = Effect.gen(function* () {
       options?.refreshMissingPullRequest && details && details.branch === localBefore.refName
         ? { ...effectiveOptions, statusDetails: details }
         : effectiveOptions;
-    const remoteExit = yield* workflow.remoteStatus({ cwd }, remoteOptions).pipe(Effect.exit);
-    yield* workflow.invalidateLocalStatus(cwd);
-    const localAfter = yield* readLocalStatus(cwd);
+    const poll = options?.pollStamp
+      ? yield* workflow.readStatusPoll(cwd, localBefore.refName, options.refreshUpstream !== false)
+      : null;
+    const remoteExit = yield* workflow
+      .remoteStatus(
+        { cwd },
+        poll
+          ? { ...remoteOptions, refreshUpstream: false, statusDetails: poll.details }
+          : remoteOptions,
+      )
+      .pipe(Effect.exit);
+    const branchAfter = options?.pollStamp ? yield* workflow.currentBranch(cwd) : undefined;
+    const stamp =
+      poll && branchAfter === localBefore.refName ? yield* poll.inputStampAfterLookup : null;
+    const reuseLocal =
+      options?.pollStamp &&
+      stamp !== null &&
+      stamp === (yield* Ref.get(options.pollStamp)) &&
+      branchAfter === localBefore.refName &&
+      (branchEpochs.get(cwd) ?? 0) === branchEpoch;
+    const localAfter = reuseLocal
+      ? localBefore
+      : yield* workflow.invalidateLocalStatus(cwd).pipe(Effect.andThen(readLocalStatus(cwd)));
+    if (options?.pollStamp)
+      yield* Ref.set(options.pollStamp, branchAfter === localAfter.refName ? stamp : null);
     if (!sameLocalIdentity(localBefore, localAfter)) {
       return { _tag: "unstable" as const, expectedRevision, local: localAfter } as const;
     }
@@ -1121,6 +1217,7 @@ export const make = Effect.gen(function* () {
     cwd: string,
     options?: {
       readonly refreshUpstream?: boolean;
+      readonly pollStamp?: Ref.Ref<string | null>;
       readonly beforeCommit?: Effect.Effect<void, never>;
       readonly policyCwds?: ReadonlyArray<string>;
     },
@@ -1168,11 +1265,15 @@ export const make = Effect.gen(function* () {
   const withRefsDigest = Effect.fnUntraced(function* (
     cwd: string,
     status: VcsStatusResult,
+    refreshRefs?: string | null,
   ): Effect.fn.Return<VcsRefreshStatusResult> {
     // The digest is a cache hint. Preserve the refreshed status if its lookup fails.
-    const refs = yield* Effect.suspend(() => workflow.readRefSnapshot(cwd)).pipe(
-      Effect.catchDefect(() => Effect.succeed(null)),
-    );
+    const refs =
+      refreshRefs === null
+        ? null
+        : yield* Effect.suspend(() => workflow.readRefSnapshot(cwd, refreshRefs)).pipe(
+            Effect.catchDefect(() => Effect.succeed(null)),
+          );
     return refs === null
       ? status
       : {
@@ -1242,6 +1343,7 @@ export const make = Effect.gen(function* () {
             currentLocal,
             getCompatibleCachedRemote(currentLocal, current)?.value ?? null,
           ),
+          yield* workflow.readStatusRefreshRefs(cwd),
         );
       }),
     );
@@ -1518,6 +1620,7 @@ export const make = Effect.gen(function* () {
   ) {
     const consecutiveFailuresRef = yield* Ref.make(0);
     const needsInitialRefreshRef = yield* Ref.make(refreshImmediately);
+    const pollStamp = yield* Ref.make<string | null>(null);
     const refreshRemoteStatusIfEnabled = Effect.gen(function* () {
       const configuredInterval = yield* automaticRemoteRefreshInterval;
       const activeInterval = Duration.isZero(configuredInterval)
@@ -1547,6 +1650,7 @@ export const make = Effect.gen(function* () {
       const exit = yield* refreshRemoteStatus(cwd, {
         refreshUpstream: !Duration.isZero(configuredInterval),
         beforeCommit: automaticRemoteRefreshBeforeCommit,
+        pollStamp,
         policyCwds: [...demandCwds.keys()],
       }).pipe(Effect.exit);
       if (Exit.isSuccess(exit)) {

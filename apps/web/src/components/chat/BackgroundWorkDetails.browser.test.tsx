@@ -2,8 +2,8 @@ import "~/index.css";
 import {
   EnvironmentId,
   NodeId,
-  ProviderInstanceId,
   ProviderDriverKind,
+  ProviderInstanceId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -185,4 +185,66 @@ it("opens a native subagent whose child thread is present only on its turn item"
   await screen.getByRole("button", { name: "Details", exact: true }).click();
   await page.getByRole("button", { name: "Open subagent", exact: true }).click();
   expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(childThreadId);
+});
+
+it("offers to open a subagent running in a linked environment", async () => {
+  const remoteItemId = TurnItemId.make("subagent-item-1");
+  await using screen = await render(
+    <ThreadNow
+      attention={null}
+      syncPhase={null}
+      goal={null}
+      work={backgroundWorkNowItem({
+        environmentId: EnvironmentId.make("mac"),
+        threadId: ThreadId.make("parent"),
+        tasks: [
+          {
+            taskId: "remote-task",
+            itemId: remoteItemId,
+            kind: "subagent",
+            description: "Implement Anzen",
+          },
+        ],
+        turnItems: [
+          {
+            id: remoteItemId,
+            threadId: ThreadId.make("parent"),
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: 1,
+            status: "running",
+            title: "Implement Anzen",
+            startedAt: null,
+            completedAt: null,
+            updatedAt: DateTime.makeUnsafe("2026-11-09T00:00:00Z"),
+            type: "subagent",
+            subagentId: NodeId.make("subagent-1"),
+            origin: "app_owned",
+            driver: ProviderDriverKind.make("remote"),
+            providerInstanceId: ProviderInstanceId.make("remote"),
+            childThreadId: null,
+            remoteChild: {
+              environmentId: EnvironmentId.make("boat"),
+              threadId: ThreadId.make("remote-child"),
+              label: "Boat",
+            },
+            prompt: "",
+            result: null,
+          },
+        ],
+        stopDisabled: false,
+        stopping: false,
+        onStop: async () => undefined,
+        onOpenThread: () => undefined,
+      })}
+    />,
+  );
+  await screen.getByRole("button", { name: "Details", exact: true }).click();
+  await expect
+    .element(page.getByRole("dialog").getByRole("button", { name: "Open subagent" }))
+    .toBeVisible();
 });
