@@ -365,8 +365,8 @@ export class Broker {
       this.changed();
     } catch {
       this.#notices.delete(notice.notice_id);
-      this.changed();
       request.grant_id = undefined;
+      this.changed();
       return false; // Notification failure requires fresh manual approval.
     }
     await this.sweep();

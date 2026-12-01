@@ -72,12 +72,10 @@ export class T3CredentialBroker {
     now = Date.now,
     watchdog = true,
     approvalTimeout = null,
-    requirePresenter = false,
     noticeTimeout = 10000,
     platform = process.platform,
     searchPath = process.env.PATH ?? "",
   }) {
-    this.requirePresenter = requirePresenter;
     this.searchPath = searchPath;
     this.runtime = runtime;
     this.#profileRegistry = new ProfileRegistry({ file: profileRegistryFile });
@@ -610,13 +608,6 @@ export class T3CredentialBroker {
     if (signal?.aborted)
       throw new BrokerError("Credential caller was cancelled.", 409, "caller_cancelled");
     if (this.#closing) throw new BrokerError("Broker unavailable.", 503, "broker_unavailable");
-    if (this.requirePresenter && ![...this.#views.values()].some((view) => view.visible)) {
-      throw new BrokerError(
-        "No connected client can approve credentials. Connect a client with access:read and access:write permissions and open T3, then retry.",
-        403,
-        "approval_client_unavailable",
-      );
-    }
     if (this.#status !== "ready") {
       const requestId = randomUUID();
       const result = await new Promise((resolve) => {

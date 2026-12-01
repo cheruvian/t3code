@@ -1668,40 +1668,32 @@ test("name-only suggestions stay marked for explicit human confirmation", async 
   assert.equal((await execution).state, "denied");
 });
 
-test("required approval presenter rejects absent and read-only clients before vault access", async (t) => {
-  const { broker, caller, input } = await setup(t, { requirePresenter: true });
-  await broker.lock();
-  const detach = broker.subscribe("read-only", "observer", () => {});
-  t.after(detach);
-  const rejected = new AbortController();
-  const requested = milestone(broker, (s) => s.requests.length > 0);
-  const attempt = broker.execute(caller, input, rejected.signal);
-  const outcome = await Promise.race([
-    attempt.then(
-      () => "completed",
-      (error) => error.code,
-    ),
-    requested.then(() => "prompted"),
-  ]);
-  rejected.abort();
-  await attempt.catch(() => {});
-  assert.equal(outcome, "approval_client_unavailable");
-  assert.deepEqual(broker.state().requests, []);
-  const stopPresenting = await visible(broker);
-  t.after(stopPresenting);
-  const waiting = milestone(broker, (s) => s.requests.some((r) => r.state === "awaiting_unlock"));
-  const controller = new AbortController();
-  const execution = broker.execute(caller, input, controller.signal);
-  await waiting;
-  controller.abort();
-  assert.equal((await execution).state, "released");
-});
-
-test("required approval presenter rejects an unlocked vault without a client", async (t) => {
-  const { broker, caller, input } = await setup(t, { requirePresenter: true });
-  await assert.rejects(broker.execute(caller, input), { code: "approval_client_unavailable" });
-  assert.deepEqual(broker.state().requests, []);
-});
+for (const locked of [true, false]) {
+  test(`a background credential request survives until the desktop returns (locked=${locked})`, async (t) => {
+    const { broker, caller, input, marker } = await setup(t);
+    if (locked) await broker.lock();
+    const waiting = milestone(broker, (state) =>
+      state.requests.some((request) => request.state === (locked ? "awaiting_unlock" : "pending")),
+    );
+    const execution = broker.execute(caller, input);
+    await waiting;
+    await assert.rejects(stat(marker), { code: "ENOENT" });
+    const detach = await visible(broker);
+    t.after(detach);
+    if (locked) await broker.unlock();
+    const state = await milestone(broker, (snapshot) =>
+      snapshot.requests.some((request) => request.state === "pending"),
+    );
+    const request = state.requests.find((item) => item.state === "pending");
+    await broker.action("human", {
+      type: "decide",
+      requestId: request.requestId,
+      decision: "once",
+      candidateId: DEMO_ITEM,
+    });
+    assert.equal((await execution).state, "completed");
+  });
+}
 
 test("a hidden presenter can report each snapshot without publishing another snapshot", async (t) => {
   const { broker } = await setup(t);

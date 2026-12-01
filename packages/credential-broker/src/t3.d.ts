@@ -10,7 +10,6 @@ export class T3CredentialBroker {
     runtime: string;
     profileRegistryFile?: string;
     workerEntrypoint?: ReadonlyArray<string>;
-    requirePresenter?: boolean;
   });
   state(): CredentialBrokerState;
   subscribe(
