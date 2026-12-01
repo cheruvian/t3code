@@ -13322,5 +13322,10 @@
   "e4aa28348b1271fb": "Sent to the agent. Do not include passwords.",
   "7fc942730b70c6e6": "No password exists",
   "38705c4188d2be27": "Questions by kind",
-  "fe58cbefbe807434": "Retry or remove failed file uploads before stashing this prompt"
+  "fe58cbefbe807434": "Retry or remove failed file uploads before stashing this prompt",
+  "0157e176c950389d": "Browser playing audio",
+  "081a5ac5c5536edf": "Go to parent thread",
+  "170915793b245549": "Ready",
+  "3de97f48fc08fea5": "Woke",
+  "4d43acc4e908c597": "Browser playing audio"
 }

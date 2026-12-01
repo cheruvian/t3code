@@ -181,6 +181,7 @@ export type SidebarProviderEntry = Pick<
   | "models"
 >;
 function ThreadAudioIndicator({ threadRef }: { threadRef: ScopedThreadRef }) {
+  const gt = useGT();
   const preview = useThreadPreviewState(threadRef);
   const allMuted = useAllBrowsersMuted();
   const playing =
@@ -190,11 +191,13 @@ function ThreadAudioIndicator({ threadRef }: { threadRef: ScopedThreadRef }) {
   return (
     <Tooltip>
       <TooltipTrigger
-        render={<span role="img" aria-label="Browser playing audio" className="shrink-0" />}
+        render={<span role="img" aria-label={gt("Browser playing audio")} className="shrink-0" />}
       >
         <Volume2Icon aria-hidden className="size-3 text-foreground" />
       </TooltipTrigger>
-      <TooltipPopup>Browser playing audio</TooltipPopup>
+      <TooltipPopup>
+        <T>Browser playing audio</T>
+      </TooltipPopup>
     </Tooltip>
   );
 }
@@ -1233,7 +1236,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     parentThreadId === null ? null : (
       <button
         type="button"
-        aria-label="Go to parent thread"
+        aria-label={gt("Go to parent thread")}
         className="inline-flex shrink-0 items-center text-muted-foreground hover:text-foreground"
         onClick={(event) => {
           event.preventDefault();
@@ -1847,7 +1850,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {terminalStatusIcon}
           {isRegeneratingTitle ? (
             <span role="status" className="sr-only">
-              Regenerating title
+              <T>Regenerating title</T>
             </span>
           ) : null}
           {sortable?.isDragging ? (
@@ -1880,7 +1883,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   style={{ boxShadow: "0 0 0 1px var(--sidebar)" }}
                   aria-label={
                     topStatus?.label ??
-                    (thread.latestRun?.status === "completed" ? "Done" : "Ready")
+                    (thread.latestRun?.status === "completed"
+                      ? gt("Done", { $context: "thread status" })
+                      : gt("Ready", { $context: "thread status" }))
                   }
                   className={cn(
                     "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full",
@@ -1913,18 +1918,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       render={
                         <button
                           type="button"
-                          aria-label="Dismiss Woke notification"
+                          aria-label={gt("Dismiss Woke notification")}
                           onClick={handleAcknowledgeWokeClick}
                           className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           <span className="inline-flex items-center gap-1">
                             <AlarmClockIcon aria-hidden className="size-3" />
-                            <span role="status">Woke</span>
+                            <span role="status">
+                              <T>Woke</T>
+                            </span>
                           </span>
                         </button>
                       }
                     />
-                    <TooltipPopup side="top">Dismiss Woke notification</TooltipPopup>
+                    <TooltipPopup side="top">
+                      <T>Dismiss Woke notification</T>
+                    </TooltipPopup>
                   </Tooltip>
                 ) : (
                   <span className="text-xs">
@@ -1942,7 +1951,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 !props.snoozeSupported ? null : (
                   <button
                     type="button"
-                    aria-label="Wake thread now"
+                    aria-label={gt("Wake thread now")}
                     onClick={handleUnsnoozeClick}
                     onPointerDown={handleActionPointerDown}
                     className={cn(
@@ -1959,7 +1968,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     render={
                       <button
                         type="button"
-                        aria-label="Un-settle thread"
+                        aria-label={gt("Un-settle thread")}
                         onClick={handleUnsettleClick}
                         onPointerDown={handleActionPointerDown}
                         className={cn(
@@ -1971,12 +1980,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   >
                     <Undo2Icon className="mb-px size-3.5" />
                   </TooltipTrigger>
-                  <TooltipPopup side="top">Un-settle thread</TooltipPopup>
+                  <TooltipPopup side="top">
+                    <T>Un-settle thread</T>
+                  </TooltipPopup>
                 </Tooltip>
               ) : (
                 <button
                   type="button"
-                  aria-label="Settle thread"
+                  aria-label={gt("Settle thread")}
                   onClick={handleSettleClick}
                   onPointerDown={handleActionPointerDown}
                   className={cn(
