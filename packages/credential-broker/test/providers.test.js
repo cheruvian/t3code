@@ -262,7 +262,7 @@ test("manual vault search finds saved names, usernames and hosts without reveali
     type: 1,
     name: "Home server",
     login: {
-      username: "Cheruvian",
+      username: "Cheruvian@work.test",
       password: "private-password",
       uris: [{ uri: "https://wrong.example.com/path?secret=private-query" }],
     },
@@ -285,13 +285,21 @@ test("manual vault search finds saved names, usernames and hosts without reveali
     },
   });
   await provider.initialize();
-  for (const query of ["", "HOME", "cheruvian", "wrong.example.com", "home cheruvian"]) {
+  for (const query of [
+    "",
+    "HOME",
+    "cheruvian",
+    "wrong.example.com",
+    "home cheruvian",
+    "cheruvian@work.test   wrong.example.com",
+    "wrong.example.com cheruvian@work.test",
+  ]) {
     const matches = await provider.searchVault("heihei", query, "password");
     assert.deepEqual(matches, [
       {
         item_id: DEMO_ITEM,
         name: "Home server",
-        username: "Cheruvian",
+        username: "Cheruvian@work.test",
         hosts: ["wrong.example.com"],
         hostMismatch: true,
       },
@@ -301,7 +309,13 @@ test("manual vault search finds saved names, usernames and hosts without reveali
     calls.find((args) => args[0] === "list"),
     ["list", "items", "--raw"],
   );
-  for (const query of ["private-password", "private-note", "private-query", "missing"])
+  for (const query of [
+    "private-password",
+    "private-note",
+    "private-query",
+    "missing",
+    "cheruvian@work.test absent.example.com",
+  ])
     assert.deepEqual(await provider.searchVault("heihei", query, "password"), []);
   await assert.rejects(provider.get(DEMO_ITEM, "password", "heihei"), /invalid login/);
   assert.equal(
