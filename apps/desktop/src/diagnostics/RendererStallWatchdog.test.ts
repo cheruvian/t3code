@@ -25,7 +25,9 @@ const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 function makeHarness(options?: { readonly failFirstStop?: boolean }) {
   const commands: string[] = [];
   const writes = new Map<string, string>();
-  let listener: ((event: { readonly sender: { readonly id: number } }) => void) | undefined;
+  let listener:
+    | ((event: { readonly sender: { readonly id: number } }, heap?: number) => void)
+    | undefined;
   let attached = false;
   let active = true;
   let stopFailuresRemaining = options?.failFirstStop === true ? 1 : 0;
@@ -101,7 +103,7 @@ function makeHarness(options?: { readonly failFirstStop?: boolean }) {
     setActive: (next: boolean) => {
       active = next;
     },
-    heartbeat: (id = senderId) => listener?.({ sender: { id } }),
+    heartbeat: (id = senderId, heap?: number) => listener?.({ sender: { id } }, heap),
     powerEvent: (eventName: "lock-screen" | "unlock-screen" | "suspend" | "resume") =>
       powerListeners.get(eventName)?.(),
     hasListener: () => listener !== undefined,
@@ -339,6 +341,9 @@ describe("RendererStallWatchdog", () => {
       const fiber = yield* makeRendererStallWatchdog(harness.dependencies)
         .watch(harness.target)
         .pipe(Effect.forkChild({ startImmediately: true }));
+      harness.heartbeat(senderId, 123456);
+      harness.heartbeat(senderId + 1, 999999);
+      yield* advance(CHECK_INTERVAL_MS);
       yield* advance(STALL_THRESHOLD_MS + CHECK_INTERVAL_MS + CAPTURE_DURATION_MS);
 
       const metadataEntry = [...harness.writes.entries()].find(([path]) => path.endsWith(".json"));
@@ -349,6 +354,7 @@ describe("RendererStallWatchdog", () => {
         "arch",
         "captureDurationMs",
         "capturedAt",
+        "heapHistory",
         "heartbeatIntervalMs",
         "missedHeartbeatCount",
         "platform",
@@ -356,6 +362,7 @@ describe("RendererStallWatchdog", () => {
         "sessionCaptureIndex",
         "stallDurationMs",
       ]);
+      assert.deepEqual(metadata.heapHistory, [{ sampledAt: CHECK_INTERVAL_MS, usedBytes: 123456 }]);
       assert.notMatch(encodeJson(metadata), /https?:\/\/|token/i);
       assert.deepEqual(
         harness.commands.filter((command) => command.includes(".")),

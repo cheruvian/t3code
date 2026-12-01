@@ -22,7 +22,10 @@ export const CAPTURE_DURATION_MS = 5_000;
 export const MIN_CAPTURE_INTERVAL_MS = 300_000;
 export const MAX_RETAINED_PROFILES = 5;
 
+type HeapSample = { sampledAt: number; usedBytes: number };
+
 const METADATA_KEYS = [
+  "heapHistory",
   "capturedAt",
   "stallDurationMs",
   "heartbeatIntervalMs",
@@ -36,7 +39,7 @@ const METADATA_KEYS = [
 ] as const;
 
 type HeartbeatEvent = { readonly sender: { readonly id: number } };
-type HeartbeatListener = (event: HeartbeatEvent) => void;
+type HeartbeatListener = (event: HeartbeatEvent, heap?: unknown) => void;
 
 export interface RendererStallTarget {
   readonly id: number;
@@ -112,6 +115,7 @@ export function installRendererStallWatchdog(input: {
 const { logInfo, logWarning } = makeComponentLogger("renderer-stall-watchdog");
 
 const RendererStallMetadata = Schema.Struct({
+  heapHistory: Schema.Array(Schema.Struct({ sampledAt: Schema.Number, usedBytes: Schema.Number })),
   capturedAt: Schema.String,
   stallDurationMs: Schema.Number,
   heartbeatIntervalMs: Schema.Number,
@@ -165,6 +169,7 @@ export function makeRendererStallWatchdog(
     input: {
       readonly capturedAt: number;
       readonly stallDurationMs: number;
+      readonly heapHistory: readonly HeapSample[];
       readonly sessionCaptureIndex: number;
     },
   ) {
@@ -193,8 +198,9 @@ export function makeRendererStallWatchdog(
       platform: dependencies.platform,
       arch: dependencies.arch,
       processUptimeSeconds: Math.floor(dependencies.processUptime()),
+      heapHistory: input.heapHistory,
       sessionCaptureIndex: input.sessionCaptureIndex,
-    } satisfies Record<(typeof METADATA_KEYS)[number], string | number>;
+    } satisfies Record<(typeof METADATA_KEYS)[number], string | number | readonly HeapSample[]>;
 
     yield* dependencies.fileSystem.makeDirectory(dependencies.diagnosticsDir);
     yield* dependencies.fileSystem.writeFileString(profilePath, encodeProfile(profile));
@@ -215,6 +221,7 @@ export function makeRendererStallWatchdog(
   const captureNow = Effect.fn("rendererStallWatchdog.captureNow")(function* (
     target: RendererStallTarget,
     stallDurationMs = 0,
+    heapHistory: readonly HeapSample[] = [],
   ) {
     const now = yield* Clock.currentTimeMillis;
     if (
@@ -231,6 +238,7 @@ export function makeRendererStallWatchdog(
     capturesThisSession += 1;
     captureInProgress = true;
     return yield* capture(target, {
+      heapHistory: [...heapHistory],
       capturedAt: now,
       stallDurationMs,
       sessionCaptureIndex: capturesThisSession,
@@ -251,8 +259,12 @@ export function makeRendererStallWatchdog(
     let heartbeatPending = false;
     let lastHeartbeatAt = yield* Clock.currentTimeMillis;
     const unavailablePowerStates = new Set<"locked" | "suspended">();
-    const listener: HeartbeatListener = (event) => {
-      if (event.sender.id === target.id) heartbeatPending = true;
+    const heapHistory: HeapSample[] = [];
+    let pendingHeap: number | undefined;
+    const listener: HeartbeatListener = (event, heap) => {
+      if (event.sender.id !== target.id) return;
+      heartbeatPending = true;
+      if (typeof heap === "number" && Number.isSafeInteger(heap) && heap > 0) pendingHeap = heap;
     };
 
     return yield* Effect.scoped(
@@ -282,6 +294,11 @@ export function makeRendererStallWatchdog(
           Effect.gen(function* () {
             yield* Effect.sleep(CHECK_INTERVAL_MS);
             const now = yield* Clock.currentTimeMillis;
+            if (pendingHeap !== undefined) {
+              heapHistory.push({ sampledAt: now, usedBytes: pendingHeap });
+              if (heapHistory.length > 30) heapHistory.shift();
+              pendingHeap = undefined;
+            }
             const active = target.isActive();
             if (!active || unavailablePowerStates.size > 0) {
               heartbeatPending = false;
@@ -304,7 +321,7 @@ export function makeRendererStallWatchdog(
               return;
             }
 
-            yield* captureNow(target, now - lastHeartbeatAt).pipe(
+            yield* captureNow(target, now - lastHeartbeatAt, heapHistory).pipe(
               Effect.catchCause((cause) =>
                 logWarning("renderer stall CPU profile capture failed", {
                   cause,
