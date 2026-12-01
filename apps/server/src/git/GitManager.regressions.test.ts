@@ -1,3 +1,4 @@
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as Redacted from "effect/Redacted";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -839,6 +840,7 @@ function makeManager(input?: {
   );
 
   const layerManager = Layer.mergeAll(
+    Layer.mock(PullRequestService.PullRequestService)({}),
     Layer.succeed(TextGeneration.TextGeneration, textGeneration),
     Layer.mock(ProviderRegistry.ProviderRegistry)({
       getProviders: Effect.succeed([]),
@@ -3054,6 +3056,12 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
       yield* initRepo(repoDir);
+      yield* configureVisibleRemoteUrlWithLocalRewrite(
+        repoDir,
+        "origin",
+        "https://github.com/pingdotgg/codething-mvp.git",
+        yield* createBareRemote(),
+      );
       yield* runGit(repoDir, ["checkout", "-b", "feature/status-merged-pr"]);
 
       const { manager } = yield* makeManager({
@@ -3358,6 +3366,12 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     Effect.gen(function* () {
       const repoDir = yield* makeTempDir("t3code-git-manager-");
       yield* initRepo(repoDir);
+      yield* configureVisibleRemoteUrlWithLocalRewrite(
+        repoDir,
+        "origin",
+        "https://github.com/pingdotgg/codething-mvp.git",
+        yield* createBareRemote(),
+      );
       yield* runGit(repoDir, ["checkout", "-b", "feature/status-open-over-merged"]);
 
       const { manager } = yield* makeManager({

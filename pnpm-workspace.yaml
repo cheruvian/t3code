@@ -229,13 +229,16 @@ packageExtensions:
     peerDependencies:
       vite-plus: "1.4.0"
   # Declaration imports need React types visible from the shared package directory.
+  "@dnd-kit/core@*":
+    peerDependencies:
+      "@types/react": "19.3.0"
   "@effect/atom-react@*":
     peerDependencies:
       "@types/react": "19.3.0"
   "@legendapp/list@*":
     peerDependencies:
       "@types/react": "19.3.0"
-  "@pierre/trees@1.0.0-beta.6":
+  "@pierre/trees@1.0.0":
     peerDependencies:
       "@types/react": "19.3.0"
   "lucide-react@*":
@@ -331,7 +334,7 @@ packageExtensions:
   "react-native-keyboard-controller@*":
     peerDependencies:
       "@types/react": "19.3.0"
-  "react-native-enriched-markdown@1.2.0-t3.18":
+  "react-native-enriched-markdown@1.2.0-t3.19":
     peerDependencies:
       "@types/react": "19.3.0"
   "react-native-pdf-jsi@*":

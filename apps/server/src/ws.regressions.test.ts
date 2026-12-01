@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as AssistantPreviewBus from "./orchestration-v2/AssistantPreviewBus.ts";
 import * as DateTime from "effect/DateTime";
 import * as CommandReceiptStore from "./orchestration-v2/CommandReceiptStore.ts";
@@ -695,7 +696,12 @@ it.effect("thread resume across compacted history keeps message order and final 
   }).pipe(
     Effect.provide(
       ProjectionMaintenance.layer.pipe(
-        Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+        Layer.provide(
+          Layer.merge(
+            EventStore.layer,
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+          ),
+        ),
         Layer.provideMerge(ReplayTestLayer),
       ),
     ),

@@ -1466,7 +1466,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                               timeoutMs: 30000,
                             }),
                           )
-                        : Effect.void,
+                        : Effect.succeed(null),
                     ),
                   ),
                 diffCheckpoints: () => Effect.succeed(""),

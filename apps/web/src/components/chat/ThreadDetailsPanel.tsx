@@ -240,8 +240,12 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 displayMode="panel"
                 scripts={props.activeProjectScripts}
                 resourceActionsEnabled={props.resourceActionsEnabled ?? false}
-                resourceLocks={props.resourceLocks}
-                resourceOwnerLabels={props.resourceOwnerLabels}
+                {...(props.resourceLocks === undefined
+                  ? {}
+                  : { resourceLocks: props.resourceLocks })}
+                {...(props.resourceOwnerLabels === undefined
+                  ? {}
+                  : { resourceOwnerLabels: props.resourceOwnerLabels })}
                 fileScripts={t3File.scripts}
                 onActionsMenuOpen={t3File.refresh}
                 preferredScriptId={props.preferredScriptId}

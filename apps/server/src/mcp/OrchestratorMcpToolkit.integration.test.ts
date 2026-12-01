@@ -1,3 +1,5 @@
+import { GitManager as UnusedGitManager } from "../git/GitManager.ts";
+import { ThreadHandoff as UnusedThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
 import { PullRequestReviewGuideService } from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
@@ -1317,9 +1319,18 @@ describe("orchestrator MCP toolkit", () => {
               Layer.provide(Layer.mock(PullRequestReviewGuideService)({})),
             ),
             McpHttpServer.layerThreadToolkit.pipe(
-              Layer.provide(Layer.mock(ThreadMoveTransfer.ThreadMoveTransferService)({})),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.mock(ThreadMoveTransfer.ThreadMoveTransferService)({}),
+                  Layer.mock(UnusedThreadHandoff)({}),
+                  Layer.mock(UnusedGitManager)({}),
+                ),
+              ),
             ),
           ).pipe(
+            Layer.provideMerge(
+              Layer.merge(Layer.mock(UnusedThreadHandoff)({}), Layer.mock(UnusedGitManager)({})),
+            ),
             Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
             Layer.provideMerge(layerOrchestration),
             Layer.provide(layerRegistry),
@@ -4390,7 +4401,13 @@ describe("orchestrator MCP toolkit", () => {
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
             ),
           ),
-          Layer.provide(Layer.mock(ThreadMoveTransfer.ThreadMoveTransferService)({})),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ThreadMoveTransfer.ThreadMoveTransferService)({}),
+              Layer.mock(UnusedThreadHandoff)({}),
+              Layer.mock(UnusedGitManager)({}),
+            ),
+          ),
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
           Layer.provideMerge(layerOrchestration),
           Layer.provide(

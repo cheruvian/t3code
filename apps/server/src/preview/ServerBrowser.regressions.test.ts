@@ -293,6 +293,7 @@ const dependencies = Layer.mergeAll(
     get available() {
       return desktopUnavailable || desktopRendersNext || desktopTabs.size > 0;
     },
+    awaitShown: (key) => Effect.sync(() => desktopRenders(key.tabId)),
     isShown: (key) => desktopRenders(key.tabId),
     awaitAttached: (key) => Effect.sync(() => desktopRenders(key.tabId)),
     detached: Stream.callback<{ threadId: string; tabId: string }>((queue) =>

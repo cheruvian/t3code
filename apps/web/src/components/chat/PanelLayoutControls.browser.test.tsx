@@ -14,6 +14,9 @@ function Workspace() {
         <input aria-label="Message main thread" />
       </div>
       <PanelLayoutControls
+        fullWidthThreadMessages={false}
+        messageWidthShortcutLabel={null}
+        onToggleMessageWidth={() => {}}
         showThreadPanelControl={false}
         showTerminalControl={false}
         terminalAvailable={false}

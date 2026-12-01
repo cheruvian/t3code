@@ -138,6 +138,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
   const shellReads: ThreadId[] = [];
   const catchUp = { shellSnapshotReads: 0 };
   const threads = ThreadManagementService.ThreadManagementService.of({
+    getRunCount: () => Effect.die("unused"),
+    submitRunOutput: () => Effect.die("unused"),
     getThreadShellForEvent: unused,
     getMessagesById: unused,
     getThreadLinkMetadata: unused,

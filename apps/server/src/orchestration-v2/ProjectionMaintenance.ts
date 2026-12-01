@@ -28,12 +28,19 @@ export class ProjectionMaintenanceError extends Schema.TaggedError<ProjectionMai
 export interface ProjectionMaintenanceV2Shape {
   readonly verify: Effect.Effect<ProjectionVerificationV2, ProjectionMaintenanceError>;
   readonly rebuild: Effect.Effect<ProjectionVerificationV2, ProjectionMaintenanceError>;
-  readonly pruneEventStore: ProjectionMaintenanceV2Shape["compactEventStore"];
-  readonly compactEventStore: (betweenPages?: Effect.Effect<void>) => Effect.Effect<
+  readonly pruneEventStore: (betweenPages?: Effect.Effect<void>) => Effect.Effect<
     {
       readonly deletedEventCount: number;
       readonly deletedReceiptCount: number;
       readonly purgedRowCount: number;
+      readonly reclaimableBytes: number;
+    },
+    ProjectionMaintenanceError
+  >;
+  readonly compactEventStore: (betweenPages?: Effect.Effect<void>) => Effect.Effect<
+    {
+      readonly deletedEventCount: number;
+      readonly deletedReceiptCount: number;
       readonly reclaimableBytes: number;
     },
     ProjectionMaintenanceError

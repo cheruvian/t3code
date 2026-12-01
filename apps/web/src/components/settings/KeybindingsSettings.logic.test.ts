@@ -37,10 +37,12 @@ describe("KeybindingsSettings.logic", () => {
       "Linux x86_64",
     );
     expect(
-      filterKeybindingRows(rows, "Ctrl+K", undefined, "Linux x86_64").map((row) => row.command),
+      filterKeybindingRows(rows, "Ctrl+K", null, undefined, "Linux x86_64").map(
+        (row) => row.command,
+      ),
     ).toEqual(["commandPalette.toggle"]);
     expect(
-      filterKeybindingRows(rows, "ctrl+shift+o", undefined, "Linux x86_64").map(
+      filterKeybindingRows(rows, "ctrl+shift+o", null, undefined, "Linux x86_64").map(
         (row) => row.command,
       ),
     ).toEqual(["chat.new"]);
@@ -60,7 +62,7 @@ describe("KeybindingsSettings.logic", () => {
       return german[source as keyof typeof german] ?? source;
     }) as MessageResolver;
     const search = (query: string) =>
-      filterKeybindingRows(rows, query, resolve, "Linux x86_64").map((row) => row.command);
+      filterKeybindingRows(rows, query, null, resolve, "Linux x86_64").map((row) => row.command);
     expect(search("Benutzerdefiniert")).toEqual(["chat.new"]);
     expect(search("projekt")).toEqual(["script.build.run"]);
     expect(search("Custom")).toEqual(["chat.new"]);

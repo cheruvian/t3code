@@ -1,3 +1,4 @@
+import { unrelatedToolkitServices } from "../../McpHttpServerTestServices.testkit.ts";
 import { EnvironmentThemeService } from "../../../environmentTheme.ts";
 import { PullRequestService } from "../../../pullRequest/PullRequestService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
@@ -132,6 +133,7 @@ const client = McpSchema.McpServerClient.of({
 });
 
 const unusedServicesLayer = Layer.mergeAll(
+  unrelatedToolkitServices,
   Layer.mock(CredentialBroker.CredentialBroker)({}),
   Layer.mock(GitVcsDriver.GitVcsDriver)({}),
   Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),

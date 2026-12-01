@@ -1,3 +1,4 @@
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { render } from "../../../test/render";
 import "~/index.css";
@@ -23,6 +24,7 @@ vi.mock("../ThreadHoverCard", () => ({
 type Props = ComponentProps<typeof SidebarThreadRow>;
 function setup() {
   const props: Props = {
+    layout: DEFAULT_SIDEBAR_ROW_LAYOUT,
     thread: makeThreadFixture({
       title: "Compact restoration",
       lastVisitedAt: "2026-01-01T00:00:00.000Z",

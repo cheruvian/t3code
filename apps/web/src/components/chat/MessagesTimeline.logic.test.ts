@@ -1,5 +1,7 @@
+import { threadReadTarget } from "@t3tools/client-runtime/work-log/item-detail";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/assistantInsights";
 import {
+  EnvironmentId,
   ThreadId,
   type WorktreeSetupSnapshot,
   CheckpointRef,
@@ -36,7 +38,6 @@ import {
   resolveAssistantMessageCopyState,
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
-  threadReadTargetId,
   threadReadTargetTitle,
   resolveTimelineMinimapHitStrip,
   type MessagesTimelineRow,
@@ -173,7 +174,9 @@ describe("work entry labels", () => {
         input: { threadId: " thread-child ", view: "activity" },
       } as never,
     };
-    expect(threadReadTargetId(threadRead)).toBe("thread-child");
+    expect(
+      threadReadTarget(threadRead.structuredPayload, EnvironmentId.make("local"))?.ref.threadId,
+    ).toBe("thread-child");
     expect(liveWorkEntryLabel(threadRead, undefined, active)).toBe(prefix);
     expect(workEntryDisplayLabel(threadRead, undefined)).toBe(prefix);
   });
@@ -181,9 +184,24 @@ describe("work entry labels", () => {
     const payload = (toolName: string, input: unknown) => ({
       structuredPayload: { type: "dynamic_tool", toolName, input } as never,
     });
-    expect(threadReadTargetId(payload("t3-code.t3_thread_wait", { threadId: "t" }))).toBeNull();
-    expect(threadReadTargetId(payload("t3-code.t3_thread_read", { threadId: "  " }))).toBeNull();
-    expect(threadReadTargetId(payload("t3-code.t3_thread_read", null))).toBeNull();
+    expect(
+      threadReadTarget(
+        payload("t3-code.t3_thread_wait", { threadId: "t" }).structuredPayload,
+        EnvironmentId.make("local"),
+      ),
+    ).toBeNull();
+    expect(
+      threadReadTarget(
+        payload("t3-code.t3_thread_read", { threadId: "  " }).structuredPayload,
+        EnvironmentId.make("local"),
+      ),
+    ).toBeNull();
+    expect(
+      threadReadTarget(
+        payload("t3-code.t3_thread_read", null).structuredPayload,
+        EnvironmentId.make("local"),
+      ),
+    ).toBeNull();
   });
   it("uses the active summary state for legacy tools without a lifecycle status", () => {
     const browserEntry = { ...entry, toolTitle: "T3-code.preview_click" };

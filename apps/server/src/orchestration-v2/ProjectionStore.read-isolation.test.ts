@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // @effect-diagnostics nodeBuiltinImport:off - Names an isolated file-backed database before the runtime starts.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -81,9 +82,11 @@ function withDatabase<A, E, R>(effect: Effect.Effect<A, E, R>) {
   );
   return effect.pipe(
     Effect.provide(
-      Layer.mergeAll(ProjectionStore.layer, ProjectStore.layer, OrchestrationEventStore.layer).pipe(
-        Layer.provideMerge(database),
-      ),
+      Layer.mergeAll(
+        ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+        ProjectStore.layer,
+        OrchestrationEventStore.layer,
+      ).pipe(Layer.provideMerge(database)),
     ),
     Effect.ensuring(Effect.sync(() => NodeFS.rmSync(directory, { recursive: true, force: true }))),
   );

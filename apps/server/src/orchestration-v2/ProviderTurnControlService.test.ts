@@ -132,6 +132,9 @@ function layerProjectionStore(
   return Layer.succeed(
     ProjectionStore.ProjectionStoreV2,
     ProjectionStore.ProjectionStoreV2.of({
+      getPullRequestDiscoverySnapshot: () => Effect.die("unused"),
+      getWorkspaceMoveFence: () => Effect.die("unused"),
+      getPendingUserInputs: () => Effect.die("unused"),
       apply: () => Effect.void,
       getLimitRecoveryCandidates: () => Effect.die("unused getLimitRecoveryCandidates"),
       getLimitRecoveryWakeAt: () => Effect.die("unused getLimitRecoveryWakeAt"),

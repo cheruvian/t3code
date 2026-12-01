@@ -138,7 +138,16 @@ describe("NativeSessionResumeProbe", () => {
             } as ProviderAdapterV2Shape),
         }),
       ),
-      Layer.provide(RuntimePolicy.layer),
+      Layer.provide(
+        Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
+          resolve: ({ thread }) =>
+            Effect.succeed({
+              runtimeMode: thread.runtimeMode,
+              interactionMode: thread.interactionMode,
+              cwd: thread.worktreePath,
+            }),
+        }),
+      ),
     );
 
     return Effect.gen(function* () {

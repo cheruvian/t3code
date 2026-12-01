@@ -1,3 +1,4 @@
+import { unrelatedToolkitServices } from "../../McpHttpServerTestServices.testkit.ts";
 import { EnvironmentThemeService } from "../../../environmentTheme.ts";
 import { PullRequestService } from "../../../pullRequest/PullRequestService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
@@ -59,6 +60,7 @@ import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import * as PreviewBrowser from "../../../preview/PreviewBrowser.ts";
 
 const layerStubServices = Layer.mergeAll(
+  unrelatedToolkitServices,
   McpProviderSessions.layer,
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(CheckpointDiffQuery.CheckpointDiffQuery)({}),

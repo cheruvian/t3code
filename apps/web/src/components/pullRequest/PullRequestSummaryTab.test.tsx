@@ -109,6 +109,7 @@ afterEach(() => {
 function render(value = detail) {
   return (
     <PullRequestSummaryTab
+      observedAt={undefined}
       scrollerRef={() => {}}
       environmentId={EnvironmentId.make("environment")}
       threadRef={null}

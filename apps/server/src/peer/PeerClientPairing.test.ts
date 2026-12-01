@@ -1,3 +1,6 @@
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ServerConfig from "../config.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -202,6 +205,13 @@ it.effect("only a full-access link's own session reaches the box's pairing route
 
       // An agent's thread credential, which a link-started agent holds too, is not a session.
       const registry = yield* McpSessionRegistry.layer.pipe(
+        Layer.provide(
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getThreadShell: () => Effect.succeed(null),
+          }),
+        ),
+        Layer.provide(Layer.mock(ProjectStore.ProjectStoreV2)({})),
+        Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-pairing-" })),
         Layer.provide(
           Layer.succeed(ServerEnvironment.ServerEnvironment, {
             getEnvironmentId: Effect.succeed(box.environmentId),

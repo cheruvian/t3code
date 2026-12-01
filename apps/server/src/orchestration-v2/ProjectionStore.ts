@@ -1359,6 +1359,7 @@ export function applyToProjection(
  * thread without scanning all threads, matching the shared SQL projection.
  */
 export interface ProjectionReplayState {
+  readonly forkRunIds: Map<ThreadId, ReadonlyArray<RunId>>;
   readonly projections: Map<ThreadId, OrchestrationV2ThreadProjection>;
   readonly providerSessionThreadIds: Map<ProviderSessionId, ReadonlySet<ThreadId>>;
   // Reject identity conflicts without searching the retained transcripts.
@@ -1373,6 +1374,7 @@ export interface ProjectionReplayState {
 function makeProjectionReplayState(): ProjectionReplayState {
   return {
     projections: new Map(),
+    forkRunIds: new Map(),
     providerSessionThreadIds: new Map(),
     messageBindings: new Map(),
     ownedEntityBindings: new Map(),
@@ -1385,6 +1387,19 @@ function applyToProjectionReplayState(
   event: OrchestrationV2DomainEvent,
 ): boolean {
   if (event.type === "thread.created" && !state.projections.has(event.threadId)) {
+    const fork = event.payload.forkedFrom;
+    if (fork?.type === "run") {
+      const runs = state.projections.get(fork.threadId)?.runs ?? [];
+      const target = runs.find((run) => run.id === fork.runId);
+      state.forkRunIds.set(
+        event.threadId,
+        target
+          ? runs
+              .filter((run) => run.ordinal <= target.ordinal && run.status !== "rolled_back")
+              .map((run) => run.id)
+          : [],
+      );
+    }
     state.projections.set(event.threadId, emptyProjection(event));
     return true;
   }
@@ -10812,6 +10827,55 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
     const sequence = yield* Ref.make(0);
 
     const service: ProjectionStoreV2Shape = {
+      getRunCount: (threadId) =>
+        Ref.get(replayState).pipe(
+          Effect.map((state) => state.projections.get(threadId)?.runs.length ?? 0),
+        ),
+      hasProviderThread: (_threadId, id) =>
+        Ref.get(replayState).pipe(
+          Effect.map((state) =>
+            [...state.projections.values()].some((p) =>
+              p.providerThreads.some((thread) => thread.id === id),
+            ),
+          ),
+        ),
+      listLiveNestedThreads: Effect.fn(function* (threadId) {
+        const { projections } = yield* Ref.get(replayState);
+        const root = projections.get(threadId)?.thread.lineage.rootThreadId;
+        return [...projections.values()]
+          .flatMap(({ thread }) => {
+            const lineage = thread.lineage;
+            return root != null &&
+              lineage.rootThreadId === root &&
+              thread.deletedAt === null &&
+              lineage.parentThreadId !== null &&
+              (lineage.relationshipToParent === "subagent" || lineage.sideChat)
+              ? [{ threadId: thread.id, parentThreadId: lineage.parentThreadId }]
+              : [];
+          })
+          .toSorted((a, b) => a.threadId.localeCompare(b.threadId));
+      }),
+      getForkSourceRunIds: (threadId) =>
+        Ref.get(replayState).pipe(Effect.map((state) => state.forkRunIds.get(threadId) ?? [])),
+      getRunCardRecords: Effect.fn(function* (threadId, runId, nodeId, cardType) {
+        const records = yield* service.getRunProviderRecords(threadId, runId, nodeId);
+        const { turnItems } = yield* service.getThreadRecords(threadId, ["turnItems"], {
+          turnItemTypes: [cardType],
+        });
+        return { ...records, turnItems };
+      }),
+      getDelegatedChildControls: Effect.fn(function* (threadId) {
+        const records = yield* service.getThreadRecords(
+          threadId,
+          ["messages", "subagents", "providerThreads", "runs"],
+          { messageRoles: ["user"], delegatedTaskMessagesOnly: true },
+        );
+        return {
+          ...records,
+          runs: records.runs.toSorted((a, b) => a.ordinal - b.ordinal),
+          runsFloor: undefined,
+        };
+      }),
       getRun: (threadId, runId) =>
         service
           .getThreadProjection(threadId)
@@ -11099,6 +11163,10 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
           const result = yield* Ref.modify(replayState, (existing) => {
             const next: ProjectionReplayState = {
               projections: new Map(existing.projections),
+              forkRunIds:
+                event.type === "thread.created" && event.payload.forkedFrom?.type === "run"
+                  ? new Map(existing.forkRunIds)
+                  : existing.forkRunIds,
               providerSessionThreadIds: new Map(existing.providerSessionThreadIds),
               messageBindings:
                 event.type === "message.updated" && !existing.messageBindings.has(event.payload.id)
@@ -11559,7 +11627,11 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
                 (filter?.messageRunIds === undefined ||
                   (row.runId !== null && filter.messageRunIds.includes(row.runId))) &&
                 (filter?.messageIds === undefined || filter.messageIds.includes(row.id)) &&
-                (filter?.messageRoles === undefined || filter.messageRoles.includes(row.role)),
+                (filter?.messageRoles === undefined || filter.messageRoles.includes(row.role)) &&
+                (!filter?.delegatedTaskMessagesOnly ||
+                  (row.role === "user" &&
+                    (row.notification?.source.kind === "monitor" ||
+                      row.delegatedCompletion != null))),
             ),
             runs:
               filter?.runIds === undefined
@@ -11880,7 +11952,11 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
         );
       }),
       getThreadProjection: Effect.fn("ProjectionStore.getThreadProjection")(function* (threadId) {
-        const { projections: existing, providerThreadInstanceIds } = yield* Ref.get(replayState);
+        const {
+          projections: existing,
+          providerThreadInstanceIds,
+          forkRunIds,
+        } = yield* Ref.get(replayState);
         const readProjection = (
           targetThreadId: ThreadId,
           seenThreadIds: ReadonlySet<ThreadId>,
@@ -11902,6 +11978,7 @@ export const layerMemory: Layer.Layer<ProjectionStoreV2> = Layer.effect(
             visibleTurnItems: buildVisibleTurnItems({
               projection,
               sourceProjection,
+              inheritedRunIds: forkRunIds.get(targetThreadId) ?? [],
             }),
           };
         };

@@ -1,3 +1,4 @@
+import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import { assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import {
@@ -105,6 +106,7 @@ const adapter = {
 } satisfies ProviderAdapter.ProviderAdapterV2["Service"];
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerTest = ThreadManagementService.layer.pipe(
+  Layer.provideMerge(ProjectionMaintenance.layer),
   Layer.provideMerge(
     Layer.mergeAll(
       layerDatabase,

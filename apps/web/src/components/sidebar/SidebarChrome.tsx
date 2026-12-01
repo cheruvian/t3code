@@ -245,7 +245,7 @@ function SidebarUtilityItem({
 function CredentialAccessItem() {
   const access = useCredentialAccess();
   const gt = useGT();
-  const { isMobile, setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
   if (!access?.available) return null;
   const label =
     access.pendingCount > 0

@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // @effect-diagnostics nodeBuiltinImport:off
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -480,7 +481,7 @@ async function fixture(options?: {
         Layer.provideMerge(
           Config.layerTest(repositoryRoot, { prefix: `t3-move-${environmentId}-` }),
         ),
-        Layer.provide(NodeServices.layer),
+        Layer.provide(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest)),
       ),
     );
   }

@@ -610,7 +610,7 @@ describe("CodexAdapterV2 runtime policy", () => {
           model: "gpt-5.4",
           options: [{ id: "serviceTier", value: "priority" }],
         },
-        omitServiceTier: true,
+        subscriptionSharing: true,
       });
       assert.equal(managed.serviceTier, undefined);
     }),

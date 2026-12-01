@@ -2973,3 +2973,10 @@ export function resolveTimelineMinimapInteractiveWidth(
 ): number | "22rem" {
   return previewOpen ? "22rem" : collapsedWidth;
 }
+
+export function threadReadTargetTitle(
+  shell: { title: string; archivedAt: string | null; deletedAt: string | null } | null,
+) {
+  if (!shell || shell.archivedAt !== null || shell.deletedAt !== null) return null;
+  return shell.title.trim() || null;
+}

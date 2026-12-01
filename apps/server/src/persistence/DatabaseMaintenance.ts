@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -259,7 +260,12 @@ const make = Effect.gen(function* () {
       }).pipe(
         Effect.provide(
           ProjectionMaintenance.layer.pipe(
-            Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+            Layer.provide(
+              Layer.mergeAll(
+                EventStore.layer,
+                ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+              ),
+            ),
             Layer.provideMerge(NodeSqliteClient.layer({ filename: databasePath })),
           ),
         ),

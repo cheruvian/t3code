@@ -1,3 +1,4 @@
+import { threadReadTargetTitle } from "./MessagesTimeline.logic";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogDetails, WorkLogRow } from "./WorkLog";
 import {
@@ -119,7 +120,7 @@ export function useThreadReadTarget(
   const { environmentId, threadId } = target.ref;
   const lookedUpTitle = titles?.[threadId];
   const title =
-    shell?.title.trim() ||
+    threadReadTargetTitle(shell) ||
     (typeof lookedUpTitle === "string" ? lookedUpTitle.trim() : "") ||
     target.title;
   if (!title) return null;

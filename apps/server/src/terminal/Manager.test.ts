@@ -1684,6 +1684,7 @@ it.layer(
                       .pipe(Effect.tap(() => Deferred.succeed(written, undefined))),
                 }),
               ),
+              Layer.mock(T3ProjectFileLoader)({ load: () => Effect.succeedNone }),
               Layer.mock(ProjectService.ProjectService)({}),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({
                 getThreadShell: () => Effect.succeed(null),
@@ -2751,6 +2752,7 @@ it.layer(
           Effect.provide(
             Layer.mergeAll(
               Layer.succeed(TerminalManager.TerminalManager, terminals),
+              Layer.mock(T3ProjectFileLoader)({ load: () => Effect.succeedNone }),
               Layer.mock(T3ProjectFileLoader)({ load: () => Effect.succeedNone }),
               Layer.mock(ProjectService.ProjectService)({}),
               Layer.mock(ProjectionStore.ProjectionStoreV2)({

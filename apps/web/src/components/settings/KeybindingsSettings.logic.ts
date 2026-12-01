@@ -591,6 +591,8 @@ const USAGE_COMMAND_LABELS: Record<
 };
 
 const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  "thread.toggleMessageWidth": msg("Thread: Toggle Message Width"),
+  "thread.toggleTableCellWrap": msg("Thread: Toggle Table Cell Wrapping"),
   "view.reopenClosed": msg("Reopen Closed Tab"),
   "preview.focusUrl": msg("Preview: Focus URL"),
   "preview.find": msg("Preview: Find on Page"),

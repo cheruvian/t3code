@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -34,7 +35,12 @@ const storageLayer = <E>(
   DatabaseStorage.layer.pipe(
     Layer.provide(
       ProjectionMaintenance.layer.pipe(
-        Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+        Layer.provide(
+          Layer.mergeAll(
+            EventStore.layer,
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+          ),
+        ),
       ),
     ),
     Layer.provideMerge(Sqlite.layerMemory),
@@ -152,7 +158,12 @@ const reclaimLayer = (
   DatabaseStorage.layer.pipe(
     Layer.provide(
       ProjectionMaintenance.layer.pipe(
-        Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+        Layer.provide(
+          Layer.mergeAll(
+            EventStore.layer,
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+          ),
+        ),
       ),
     ),
     Layer.provide(Layer.succeed(DatabaseStorage.ServerRestart, restart)),
@@ -268,7 +279,16 @@ it.effect(
       }).pipe(
         Effect.provide(
           DatabaseStorage.layer.pipe(
-            Layer.provide(ProjectionMaintenance.layer),
+            Layer.provide(
+              ProjectionMaintenance.layer.pipe(
+                Layer.provide(
+                  Layer.merge(
+                    EventStore.layer,
+                    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+                  ),
+                ),
+              ),
+            ),
             Layer.provideMerge(Sqlite.layerMemory),
           ),
         ),

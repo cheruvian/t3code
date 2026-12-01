@@ -92,6 +92,8 @@ const makeTerminalManagerLayer = (overrides: TerminalOverrides) =>
       const writes = yield* Queue.unbounded<void>();
       const listeners = new Set<(event: TerminalEvent) => Effect.Effect<void>>();
       const terminal = TerminalManager.TerminalManager.of({
+        hasActiveSubprocess: () => Effect.succeed(false),
+        listMetadata: Effect.succeed([]),
         getShell: () => Effect.succeed("/bin/zsh"),
         attachOutputStream: () => Stream.die("unused"),
         hasOpenForThread: () => Effect.succeed(false),

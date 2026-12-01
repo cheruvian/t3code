@@ -799,7 +799,6 @@ const make = Effect.gen(function* () {
   let viewerResizeOrder = 0;
 
   const contexts = new ServerBrowserContexts({
-    hostPlatform,
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
     idleBrowserMs: 5 * 60_000,
     executable: () => runPromise(previewBrowser.executable),
@@ -4274,7 +4273,7 @@ const make = Effect.gen(function* () {
             const bridge = await createBrowserScriptBridge({
               page: tab.page,
               onFailure: (failure) => {
-                void Effect.runPromise(
+                void runPromise(
                   Effect.logWarning("Credential browser action failed").pipe(
                     Effect.annotateLogs({
                       threadId: input.threadId,

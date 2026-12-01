@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -38,7 +39,7 @@ const adapter = {
 const database = layerMemory;
 const testLayer = Layer.mergeAll(
   ProjectStore.layer.pipe(Layer.provide(database)),
-  ProjectionStore.layer.pipe(Layer.provide(database)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
   layerWithRegistry(
     { name: "resource-queue" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),

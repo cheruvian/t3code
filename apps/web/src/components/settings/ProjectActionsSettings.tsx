@@ -51,6 +51,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 export function ProjectActionsSettings() {
   const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
+  const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
   const { environments } = useEnvironments();
   const representativeConfig = target
     ? environments.find((environment) => environment.environmentId === target.environmentId)

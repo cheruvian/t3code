@@ -1,3 +1,4 @@
+import { trackProviderTurns } from "./providerTurns.testkit.ts";
 import { openCodeToolProjectionKind } from "./toolItems.ts";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -135,6 +136,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
     Effect.provideService(ProviderHost.ProviderHost, {
       paths: { cwd: "/workspace" },
+      compatibility: () => Effect.undefined,
       settings: {
         get: readInstructions.pipe(
           Effect.map((globalCustomInstructions) => ({ globalCustomInstructions })),
@@ -272,7 +274,9 @@ describe("OpenCodeAdapterV2", () => {
         for (const prompt of prompts)
           assert.deepEqual(prompt.parts, [{ type: "text", text: "Keep my message" }]);
       }).pipe(
-        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.provide(
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        ),
         Effect.scoped,
       ),
   );
@@ -416,7 +420,9 @@ describe("OpenCodeAdapterV2", () => {
               },
         );
       }).pipe(
-        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.provide(
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        ),
         Effect.scoped,
       ),
   );
@@ -496,7 +502,9 @@ describe("OpenCodeAdapterV2", () => {
         deliver = true;
         yield* harness.runtime.respondToRuntimeRequest(response);
       }).pipe(
-        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.provide(
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        ),
         Effect.scoped,
       ),
   );
@@ -537,7 +545,9 @@ describe("OpenCodeAdapterV2", () => {
         "stream.close",
       ]);
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -576,14 +586,12 @@ describe("OpenCodeAdapterV2", () => {
             },
           },
         });
+        const { awaitLatestTurn } = trackProviderTurns(harness.runtime);
         yield* harness.startTurn();
-        const snapshot = yield* harness.runtime.readThreadSnapshot({
-          providerThread: harness.providerThread,
-        });
         const stop = yield* harness.runtime
           .interruptTurn({
             providerThread: harness.providerThread,
-            providerTurnId: snapshot.providerTurns.at(-1)!.id,
+            providerTurnId: (yield* awaitLatestTurn()).id,
           })
           .pipe(Effect.exit, Effect.forkScoped);
         if (failure === "timeout") {
@@ -594,7 +602,9 @@ describe("OpenCodeAdapterV2", () => {
         assert.equal(Exit.isSuccess(result), failure === "not-found");
         if (failure === "timeout") assert.isTrue(childSignal?.aborted);
       }).pipe(
-        Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+        Effect.provide(
+          Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+        ),
         Effect.scoped,
       ),
   );
@@ -696,7 +706,9 @@ describe("OpenCodeAdapterV2", () => {
       assert.ok(emptyWebSearch?.type === "web_search");
       assert.equal(emptyWebSearch.results, undefined);
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -855,7 +867,9 @@ describe("OpenCodeAdapterV2", () => {
       assert.isUndefined(items[3]?.toolSource);
       assert.equal(statusReads, 1);
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -946,7 +960,9 @@ describe("OpenCodeAdapterV2", () => {
       });
       if (failure === "timeout") assert.isTrue(signal?.aborted);
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -976,7 +992,9 @@ describe("OpenCodeAdapterV2", () => {
       yield* harness.startTurn("/unknown words");
       assert.deepEqual(prompts, [[{ type: "text", text: "/unknown words" }]]);
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -1061,6 +1079,7 @@ describe("OpenCodeAdapterV2", () => {
         } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
         Effect.provideService(ProviderHost.ProviderHost, {
           paths: { cwd: "/workspace" },
+          compatibility: () => Effect.undefined,
           settings: { get: Effect.succeed({ globalCustomInstructions: "" }) },
           resolveAttachmentPath: () => null,
         } as unknown as ProviderHost.ProviderHost["Service"]),
@@ -1085,6 +1104,7 @@ describe("OpenCodeAdapterV2", () => {
         runtimePolicy: policy,
       });
       const now = yield* DateTime.now;
+      const { awaitLatestTurn } = trackProviderTurns(runtime);
       const attemptId = RunAttemptId.make("attempt-opencode-admission-race");
       const runId = RunId.make("run-opencode-admission-race");
       const start = yield* runtime
@@ -1186,9 +1206,8 @@ describe("OpenCodeAdapterV2", () => {
 
       yield* Effect.promise(() => statusCalled.promise);
 
-      const snapshot = yield* runtime.readThreadSnapshot({ providerThread });
-      assert.equal(snapshot.providerTurns.at(-1)?.status, "running");
-      const activeTurn = snapshot.providerTurns.at(-1)!;
+      assert.equal((yield* awaitLatestTurn()).status, "running");
+      const activeTurn = yield* awaitLatestTurn();
       const steer = yield* runtime
         .steerTurn({
           threadId,
@@ -1294,10 +1313,14 @@ describe("OpenCodeAdapterV2", () => {
           properties: { sessionID: "native-opencode-race", status: { type: "idle" } },
         }),
       );
-      const interrupted = yield* runtime.readThreadSnapshot({ providerThread });
-      assert.equal(interrupted.providerTurns.at(-1)?.status, "interrupted");
+      assert.equal(
+        (yield* awaitLatestTurn((turn) => turn.completedAt !== null)).status,
+        "interrupted",
+      );
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -1359,6 +1382,7 @@ describe("OpenCodeAdapterV2", () => {
         } as unknown as OpenCodeRuntime.OpenCodeRuntime["Service"]),
         Effect.provideService(ProviderHost.ProviderHost, {
           paths: { cwd: "/workspace" },
+          compatibility: () => Effect.undefined,
           settings: { get: Effect.succeed({ globalCustomInstructions: "" }) },
           resolveAttachmentPath: () => null,
         } as unknown as ProviderHost.ProviderHost["Service"]),
@@ -1382,7 +1406,8 @@ describe("OpenCodeAdapterV2", () => {
         modelSelection,
         runtimePolicy: policy,
       });
-      const terminalEvents = yield* runtime.events.pipe(
+      const { awaitLatestTurn, events: trackedEvents } = trackProviderTurns(runtime);
+      const terminalEvents = yield* trackedEvents.pipe(
         Stream.takeUntil((event) => event.type === "turn.terminal"),
         Stream.runCollect,
         Effect.forkScoped,
@@ -1433,8 +1458,7 @@ describe("OpenCodeAdapterV2", () => {
         .pipe(Effect.forkScoped);
 
       yield* Effect.promise(() => promptStarted.promise);
-      const running = yield* runtime.readThreadSnapshot({ providerThread });
-      const activeTurn = running.providerTurns.at(-1)!;
+      const activeTurn = yield* awaitLatestTurn();
       const interrupt = yield* runtime
         .interruptTurn({ providerThread, providerTurnId: activeTurn.id })
         .pipe(Effect.forkScoped);
@@ -1466,7 +1490,9 @@ describe("OpenCodeAdapterV2", () => {
         ),
       );
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -1586,7 +1612,9 @@ describe("OpenCodeAdapterV2", () => {
       assert.equal(terminals[0]?.status, "completed");
       assert.isNull(terminals[0]?.failure ?? null);
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -1639,6 +1667,7 @@ describe("OpenCodeAdapterV2", () => {
         nativeSessionId,
         client,
       );
+      const { awaitLatestTurn } = trackProviderTurns(harness.runtime);
       const start = yield* harness.startTurn().pipe(Effect.forkScoped);
       const firstAdmissionMessageId = yield* Queue.take(promptCalls);
 
@@ -1666,10 +1695,7 @@ describe("OpenCodeAdapterV2", () => {
       );
       assert.equal(yield* Queue.take(statusCalls), 1);
 
-      const running = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
-      const activeTurn = running.providerTurns.at(-1)!;
+      const activeTurn = yield* awaitLatestTurn();
       yield* harness.runtime.steerTurn({
         threadId: harness.threadId,
         runId: harness.runId,
@@ -1686,13 +1712,12 @@ describe("OpenCodeAdapterV2", () => {
       yield* Queue.take(promptCalls);
       yield* TestClock.adjust("250 millis");
 
-      const afterRetry = yield* harness.runtime.readThreadSnapshot({
-        providerThread: harness.providerThread,
-      });
       assert.equal(statusCallCount, 1);
-      assert.equal(afterRetry.providerTurns.at(-1)?.status, "running");
+      assert.equal((yield* awaitLatestTurn()).status, "running");
     }).pipe(
-      Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer)),
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
       Effect.scoped,
     ),
   );
@@ -1754,7 +1779,11 @@ describe("OpenCodeAdapterV2", () => {
       assert.include(serialized, '"protocol":"opencode-sdk.sse"');
       assert.include(serialized, '"method":"session.prompt"');
       assert.include(serialized, '"fieldCount":2');
-    }).pipe(Effect.provide(Layer.merge(IdAllocator.layer, McpProviderSessions.layer))),
+    }).pipe(
+      Effect.provide(
+        Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer),
+      ),
+    ),
   );
 
   it.effect("adopts the handed-over provider thread identity on session create", () =>
@@ -1857,7 +1886,7 @@ describe("OpenCodeAdapterV2", () => {
         Layer.mergeAll(
           IdAllocator.layer,
           McpProviderSessions.layer,
-          TestProviderHost.layer().pipe(Layer.provide(NodeServices.layer)),
+          TestProviderHost.layer().pipe(Layer.provideMerge(NodeServices.layer)),
         ),
       ),
     ),

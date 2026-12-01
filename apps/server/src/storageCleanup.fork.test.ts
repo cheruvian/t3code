@@ -1,3 +1,5 @@
+import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
+import { layerNoTaskFolders } from "./orchestration-v2/ProviderTurnStartService.testkit.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -346,6 +348,8 @@ describe.each(["confirmed", "settled"] as const)("%s worktree removal", (mode) =
                     ? [thread, otherThread]
                     : [thread];
           const dependencies = Layer.mergeAll(
+            PendingSettleScripts.layer,
+            layerNoTaskFolders,
             Layer.mock(Settings.ServerSettingsService)({
               getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
               subscribeChanges: Effect.succeed(Stream.never),
@@ -356,6 +360,7 @@ describe.each(["confirmed", "settled"] as const)("%s worktree removal", (mode) =
                 Effect.succeed([
                   {
                     ...project,
+                    trackedFolders: [],
                     projectId: project.id,
                     pinnedAt: null,
                     archivedAt: null,
@@ -413,6 +418,7 @@ describe.each(["confirmed", "settled"] as const)("%s worktree removal", (mode) =
                 }),
             }),
             Layer.mock(TerminalManager.TerminalManager)({
+              listMetadata: Effect.succeed([]),
               subscribeMetadata: () => Effect.succeed(() => {}),
             }),
             GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer)),

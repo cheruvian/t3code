@@ -435,7 +435,12 @@ it.effect("discovers on the reader worker and deletes on the writer", () =>
     }).pipe(
       Effect.provide(
         ProjectionMaintenance.layer.pipe(
-          Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+          Layer.provide(
+            Layer.mergeAll(
+              EventStore.layer,
+              ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+            ),
+          ),
           Layer.provideMerge(SqlitePersistence.layerFromPath(filename)),
         ),
       ),
@@ -4616,7 +4621,12 @@ it.effect.each(["events", "receipts"] as const)(
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "compaction-reader-" });
       const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
       const maintenanceLayer = ProjectionMaintenance.layer.pipe(
-        Layer.provide(Layer.mergeAll(EventStore.layer, ProjectionStore.layer)),
+        Layer.provide(
+          Layer.mergeAll(
+            EventStore.layer,
+            ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+          ),
+        ),
         Layer.provideMerge(database),
       );
       yield* Effect.gen(function* () {

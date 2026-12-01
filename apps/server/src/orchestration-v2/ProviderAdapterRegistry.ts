@@ -87,7 +87,7 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
     return ProviderAdapterRegistryV2.of({
       get: Effect.fn("ProviderAdapterRegistryV2.get")(function (instanceId) {
         return instances.getInstance(instanceId).pipe(
-          Effect.flatMap((instance) => {
+          Effect.flatMap((instance): ReturnType<ProviderAdapterRegistryV2Shape["get"]> => {
             if (instance === undefined)
               return new ProviderAdapterRegistryLookupError({ instanceId });
             if (!instance.enabled) return new ProviderAdapterRegistryDisabledError({ instanceId });

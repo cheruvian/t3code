@@ -1,3 +1,4 @@
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "./sidebarRowLayout";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
@@ -116,6 +117,7 @@ function DraftAndCreationRows(props: { draftId: DraftId }) {
         onNavigate={() => {}}
       />
       <SidebarDraftBlock
+        layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
         projectByKey={new Map()}
         projectDisplayNameByKey={new Map()}
         draftIds={[props.draftId]}

@@ -1,3 +1,8 @@
+import { CALM_HOST_PRESSURE } from "@t3tools/contracts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as ModelManifest from "../provider/ModelManifest.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
 import * as ServerDrainAdmission from "../serverDrainAdmission.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -273,12 +278,33 @@ const layerTest = Layer.mergeAll(
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
   Layer.provide(layerProjectServiceTest),
+  Layer.provide(ModelManifest.layerTest),
+  Layer.provide(
+    Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+      runForThread: () => Effect.succeed({ status: "no-script" as const }),
+    }),
+  ),
+  Layer.provide(layerNoTaskFolders),
   Layer.provide(layerPlatformTest),
 );
 
 const preferencesEnvironmentId = EnvironmentId.make("runtime-layer-preferences");
 const layerEnvironmentMcpTest = McpToolAccess.HandlersLayer.layer(EnvironmentHandlers.layer).pipe(
   Layer.provideMerge(layerTest),
+  Layer.provideMerge(
+    Layer.mock(HostResources.HostResources)({
+      read: Effect.succeed({
+        sampledAt: 0,
+        cpuUtilization: 0.934,
+        cpuCount: 16,
+        availableMemoryBytes: 3.26e9,
+        totalMemoryBytes: 64e9,
+        diskFreeBytes: 812e9,
+        diskTotalBytes: 2e12,
+      }),
+      readPressure: Effect.succeed({ ...CALM_HOST_PRESSURE, memory: "severe", cpu: "elevated" }),
+    }),
+  ),
   Layer.provideMerge(
     Layer.mergeAll(
       Layer.succeed(McpInvocationContext.McpInvocationContext, {
@@ -367,6 +393,13 @@ const layerSharedApplicationDataPlaneTest = Layer.mergeAll(
   Layer.provide(ServerSettings.layerTest()),
   Layer.provide(layerTestProviderInstanceRegistry),
   Layer.provide(layerGitWorkflowTest),
+  Layer.provide(ModelManifest.layerTest),
+  Layer.provide(
+    Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
+      runForThread: () => Effect.succeed({ status: "no-script" as const }),
+    }),
+  ),
+  Layer.provide(layerNoTaskFolders),
   Layer.provide(layerPlatformTest),
 );
 
@@ -2023,7 +2056,7 @@ it.layer(layerSharedApplicationDataPlaneTest)("snooze projection", (it) => {
         reason: "user",
       });
       const projections = yield* ProjectionStore.ProjectionStoreV2.pipe(
-        Effect.provide(ProjectionStore.layer),
+        Effect.provide(ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest))),
       );
       const [candidate] = yield* projections.getSettlementCandidates(threadId);
       assert.deepEqual(candidate?.lastSnoozeWakeAt, yield* DateTime.now);
