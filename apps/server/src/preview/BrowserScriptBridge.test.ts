@@ -148,7 +148,8 @@ describe("approved script access to the existing browser page", () => {
     const run = vi.fn(async () => {
       throw new Error("fake-password-in-browser-error");
     });
-    const bridge = await createBrowserScriptBridge({ page: fixture.page, run });
+    const onFailure = vi.fn();
+    const bridge = await createBrowserScriptBridge({ page: fixture.page, run, onFailure });
     try {
       const failed = await fetch(bridge.endpoint, {
         method: "POST",
@@ -158,6 +159,11 @@ describe("approved script access to the existing browser page", () => {
         error: "browser_action_failed",
         failureCode: "control_rejected",
       });
+      expect(onFailure).toHaveBeenCalledWith({
+        operation: "click",
+        failureCode: "control_rejected",
+      });
+      expect(JSON.stringify(onFailure.mock.calls)).not.toContain("fake-password-in-browser-error");
       const count = run.mock.calls.length;
       expect(
         (

@@ -3882,6 +3882,17 @@ const make = Effect.gen(function* () {
           try {
             const bridge = await createBrowserScriptBridge({
               page: tab.page,
+              onFailure: (failure) => {
+                void Effect.runPromise(
+                  Effect.logWarning("Credential browser action failed").pipe(
+                    Effect.annotateLogs({
+                      threadId: input.threadId,
+                      operation: failure.operation,
+                      failureCode: failure.failureCode,
+                    }),
+                  ),
+                );
+              },
               run: (action) =>
                 tab.control.agent(input.agentSessionId, async () => {
                   if (!tab.scriptActive || tab.closing || tab.control.generation !== generation)

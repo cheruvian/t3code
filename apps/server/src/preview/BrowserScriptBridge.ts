@@ -12,6 +12,10 @@ const decode = Schema.decodeUnknownSync(CredentialBrowserCommand);
 
 export async function createBrowserScriptBridge(input: {
   readonly page: Page;
+  readonly onFailure?: (failure: {
+    operation: Command["operation"] | "invalid";
+    failureCode: string;
+  }) => void;
   readonly run: <A>(action: () => Promise<A>) => Promise<A>;
 }) {
   const path = `/${NodeCrypto.randomUUID()}`;
@@ -44,6 +48,7 @@ export async function createBrowserScriptBridge(input: {
       return;
     }
     let failureCode = "invalid_command";
+    let operation: Command["operation"] | "invalid" = "invalid";
     try {
       let body = "";
       for await (const chunk of request) {
@@ -52,6 +57,7 @@ export async function createBrowserScriptBridge(input: {
       }
       const command = decode(JSON.parse(body));
       body = "";
+      operation = command.operation;
       failureCode = "control_rejected";
       const result = await input.run(() => {
         failureCode = !active || input.page.isClosed() ? "page_closed" : "action_failed";
@@ -61,6 +67,7 @@ export async function createBrowserScriptBridge(input: {
         .writeHead(200, { "content-type": "application/json" })
         .end(JSON.stringify({ result }));
     } catch {
+      input.onFailure?.({ operation, failureCode });
       // Playwright errors can quote a filled value, selector, or page contents.
       response
         .writeHead(400, { "content-type": "application/json" })
