@@ -13,12 +13,14 @@ export async function addBrowserSurface<E>(input: {
   readonly threadRef: ScopedThreadRef;
   readonly openPreview: OpenPreviewMutation<E>;
   readonly profileId?: string | undefined;
+  readonly defaultScopes?: ReadonlyArray<string | undefined>;
   readonly duplicateFrom?: PreviewSessionSnapshot;
 }): Promise<AtomCommandResult<void, E | BrowserSettingsReadError>> {
   const source = input.duplicateFrom;
   const result = await openPreviewSession({
     openPreview: input.openPreview,
     threadRef: input.threadRef,
+    ...(input.defaultScopes ? { defaultScopes: input.defaultScopes } : {}),
     ...(input.profileId === undefined ? {} : { profileId: input.profileId }),
     ...(source === undefined
       ? {}

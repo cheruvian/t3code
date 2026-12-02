@@ -1,3 +1,4 @@
+import { toastManager } from "~/components/ui/toast";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { m, type MessageResolver } from "../i18n/messages";
@@ -100,7 +101,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { useBrowserDefaults } from "~/browser/browserDefaults";
+import { setScopedBrowserDefault, useBrowserDefaults } from "~/browser/browserDefaults";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { PanelTabCloseButton } from "~/components/ui/panel-tab-close-button";
 import { faviconUrlForOrigin } from "@t3tools/shared/favicon";
@@ -170,6 +171,7 @@ export interface RightPanelTabsProps {
   onCopyFilePath: (relativePath: string) => void;
   onDuplicateBrowser?: (surface: RightPanelSurface) => void;
   onAddBrowser: () => void;
+  browserDefaultScopes?: { readonly thread: string; readonly project: string | undefined };
   /** Keep separate from the DOM click handler so a MouseEvent cannot become a profile id. */
   onAddBrowserInProfile: (profileId: string) => void;
   onAddTerminal: () => void;
@@ -370,6 +372,7 @@ function RightPanelEmptyState(props: {
   onAddBrowser: () => void;
   onAddBrowserInProfile: (profileId: string) => void;
   browserProfiles: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+  browserDefaultOptions: ReactNode;
   onAddTerminal: () => void;
   onAddDiff: () => void;
   onAddFiles: () => void;
@@ -603,6 +606,7 @@ function RightPanelEmptyState(props: {
                       <ChevronDown className="size-3.5" />
                     </MenuTrigger>
                     <MenuPopup align="end" side="bottom" sideOffset={6} className="max-w-56">
+                      {props.browserDefaultOptions}
                       {props.browserProfiles.map((profile) => (
                         <MenuItem
                           key={profile.id}
@@ -1242,7 +1246,47 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   const allBrowsersMuted = useAllBrowsersMuted();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
-  const browserProfiles = useBrowserDefaults().profiles;
+  const scopes = props.browserDefaultScopes;
+  const browserDefaults = useBrowserDefaults([scopes?.thread, scopes?.project]);
+  const browserProfiles = browserDefaults.profiles;
+  const defaultProfile = browserProfiles.find(
+    (profile) => profile.id === browserDefaults.profileId,
+  );
+  const defaultOptions = (
+    <>
+      {defaultProfile ? (
+        <MenuItem onClick={props.onAddBrowser}>
+          {gt("Default ({profile})", { profile: defaultProfile.name })}
+        </MenuItem>
+      ) : null}
+      {[
+        { scope: scopes?.thread, label: gt("Thread browser default") },
+        { scope: scopes?.project, label: gt("Project browser default") },
+      ].map(({ scope, label }) => {
+        if (scope === undefined) return null;
+        const update = (profileId?: string) => {
+          void setScopedBrowserDefault(scope, profileId).catch(() =>
+            toastManager.add({ type: "error", title: gt("Could not save browser default") }),
+          );
+        };
+        return (
+          <MenuSub key={scope}>
+            <MenuSubTrigger>{label}</MenuSubTrigger>
+            <MenuSubPopup>
+              <MenuItem onClick={() => update()}>{gt("Inherit browser default")}</MenuItem>
+              {browserProfiles
+                .filter((profile) => profile.kind === "persistent")
+                .map((profile) => (
+                  <MenuItem key={profile.id} onClick={() => update(profile.id)}>
+                    {profile.name}
+                  </MenuItem>
+                ))}
+            </MenuSubPopup>
+          </MenuSub>
+        );
+      })}
+    </>
+  );
   const { resolvedTheme } = useTheme();
   const tabListRef = useRef<HTMLDivElement>(null);
   const addSurfaceTriggerRef = useRef<HTMLButtonElement>(null);
@@ -1471,7 +1515,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if (surface.kind === "preview" && isElectron)
       items.push({
         id: "toggle-mute-all",
-        label: allBrowsersMuted ? "Unmute all browsers" : "Mute all browsers",
+        label: allBrowsersMuted ? gt("Unmute all browsers") : gt("Mute all browsers"),
         disabled: allBrowsersMuted === null,
       });
     items.push(
@@ -1794,6 +1838,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                             the popup to fit-content and wrap.
                           */}
                           <MenuSubPopup className="max-w-56">
+                            {defaultOptions}
                             {browserProfiles.map((profile) => (
                               <MenuItem
                                 key={profile.id}
@@ -1890,6 +1935,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddBrowser={props.onAddBrowser}
             onAddBrowserInProfile={props.onAddBrowserInProfile}
             browserProfiles={browserProfiles}
+            browserDefaultOptions={defaultOptions}
             onAddTerminal={props.onAddTerminal}
             onAddDiff={props.onAddDiff}
             onAddFiles={props.onAddFiles}

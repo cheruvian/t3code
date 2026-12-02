@@ -1,5 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off globalTimers:off -- Owns Playwright resources and their idle timer outside the Effect runtime.
-import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
+import {
+  GOOGLE_CHROME_BROWSER_PROFILE_ID,
+  GOOGLE_CHROME_INCOGNITO_PROFILE_ID,
+  INCOGNITO_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts";
 import { constVoid } from "effect/Function";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
@@ -269,13 +273,36 @@ export class ServerBrowserContexts {
 
   private async createContext(profileId: string, isolationKey?: string) {
     const contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
+    if (profileId === GOOGLE_CHROME_INCOGNITO_PROFILE_ID) {
+      const browser = await loadPlaywright().chromium.launch({
+        channel: "chrome",
+        headless: false,
+        chromiumSandbox: true,
+      });
+      try {
+        const context = await browser.newContext(contextOptions);
+        context.on("close", () => void browser.close().catch(constVoid));
+        return context;
+      } catch (cause) {
+        await browser.close().catch(constVoid);
+        throw cause;
+      }
+    }
     if (isolationKey !== undefined || profileId === INCOGNITO_BROWSER_PROFILE_ID) {
       return this.sharedContext(contextOptions);
     }
     const directory = this.profileDirectory(profileId);
     await NodeFSP.mkdir(directory, { recursive: true });
-    const { executable, ...options } = await this.launchOptions();
     const { chromium } = loadPlaywright();
+    if (profileId === GOOGLE_CHROME_BROWSER_PROFILE_ID) {
+      return chromium.launchPersistentContext(directory, {
+        ...contextOptions,
+        channel: "chrome",
+        headless: false,
+        chromiumSandbox: true,
+      });
+    }
+    const { executable, ...options } = await this.launchOptions();
     const context = await this.launch(executable, (executablePath) =>
       chromium.launchPersistentContext(directory, {
         ...options,
@@ -327,7 +354,11 @@ export class ServerBrowserContexts {
 
   /** Closes a human profile's persistent context, ending its tabs, then deletes its storage. */
   async clearProfile(profileId: string) {
-    if (profileId === INCOGNITO_BROWSER_PROFILE_ID) return;
+    if (
+      profileId === INCOGNITO_BROWSER_PROFILE_ID ||
+      profileId === GOOGLE_CHROME_INCOGNITO_PROFILE_ID
+    )
+      return;
     const key = JSON.stringify([profileId, null]);
     const existing = this.clearing.get(key);
     if (existing) return existing;

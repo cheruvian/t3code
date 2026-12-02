@@ -28,9 +28,23 @@ export type BrowserProfile = typeof BrowserProfile.Type;
 export const DEFAULT_BROWSER_PROFILE_ID: BrowserProfileId = "default";
 export const INCOGNITO_BROWSER_PROFILE_ID: BrowserProfileId = "incognito";
 
+export const GOOGLE_CHROME_BROWSER_PROFILE_ID: BrowserProfileId = "google-chrome";
+
+export const GOOGLE_CHROME_INCOGNITO_PROFILE_ID: BrowserProfileId = "google-chrome-incognito";
+
+export function isGoogleChromeProfile(id: string | undefined): boolean {
+  return id === GOOGLE_CHROME_BROWSER_PROFILE_ID || id === GOOGLE_CHROME_INCOGNITO_PROFILE_ID;
+}
+
 export const BUILT_IN_BROWSER_PROFILES: ReadonlyArray<BrowserProfile> = [
-  { id: DEFAULT_BROWSER_PROFILE_ID, name: "Default", kind: "persistent" },
-  { id: INCOGNITO_BROWSER_PROFILE_ID, name: "Incognito", kind: "incognito" },
+  { id: DEFAULT_BROWSER_PROFILE_ID, name: "T3 Browser", kind: "persistent" },
+  { id: INCOGNITO_BROWSER_PROFILE_ID, name: "T3 Browser (Incognito)", kind: "incognito" },
+  { id: GOOGLE_CHROME_BROWSER_PROFILE_ID, name: "Google Chrome", kind: "persistent" },
+  {
+    id: GOOGLE_CHROME_INCOGNITO_PROFILE_ID,
+    name: "Google Chrome (Incognito)",
+    kind: "incognito",
+  },
 ];
 
 export function isBuiltInBrowserProfileId(id: string): boolean {

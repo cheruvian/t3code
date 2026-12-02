@@ -18,6 +18,7 @@ import { environmentSession, sessionHasScope } from "~/state/session";
 export interface ProfileReport {
   readonly profiles: ClientSettings["browserProfiles"];
   readonly defaultProfileId: ClientSettings["browserDefaultProfileId"];
+  readonly scopedDefaultProfileIds?: ClientSettings["browserScopedDefaultProfileIds"];
   readonly recordingFrameRate: ClientSettings["browserRecordingFrameRate"];
 }
 
@@ -46,6 +47,7 @@ export function startBrowserProfileReporting(): () => void {
     const input: ProfileReport = {
       profiles: settings.browserProfiles,
       defaultProfileId: settings.browserDefaultProfileId,
+      scopedDefaultProfileIds: settings.browserScopedDefaultProfileIds,
       recordingFrameRate: settings.browserRecordingFrameRate,
     };
     const targets = appAtomRegistry.get(reportTargetsAtom);
@@ -53,7 +55,17 @@ export function startBrowserProfileReporting(): () => void {
       void runAtomCommand(
         appAtomRegistry,
         previewEnvironment.reportProfiles,
-        { environmentId, input },
+        {
+          environmentId,
+          input: {
+            ...input,
+            scopedDefaultProfileIds: Object.fromEntries(
+              Object.entries(input.scopedDefaultProfileIds ?? {}).filter(([key]) =>
+                key.startsWith(`[${JSON.stringify(environmentId)},`),
+              ),
+            ),
+          },
+        },
         { reportFailure: false },
       );
     }
@@ -101,6 +113,7 @@ function sameReportInput(left: ProfileReport, right: ProfileReport): boolean {
   return (
     left.profiles === right.profiles &&
     left.defaultProfileId === right.defaultProfileId &&
+    left.scopedDefaultProfileIds === right.scopedDefaultProfileIds &&
     left.recordingFrameRate === right.recordingFrameRate
   );
 }

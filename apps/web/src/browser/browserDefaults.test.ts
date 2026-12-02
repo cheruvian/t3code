@@ -9,7 +9,7 @@ vi.mock("~/hooks/useSettings", () => ({
   ensureClientSettingsHydrated: vi.fn(async () => undefined),
 }));
 
-const { getBrowserDefaults } = await import("./browserDefaults");
+const { getBrowserDefaults, resolveBrowserDefaults } = await import("./browserDefaults");
 
 const withDefaultProfile = (browserDefaultProfileId: string) => {
   settings.current = {
@@ -24,6 +24,14 @@ const withDefaultProfile = (browserDefaultProfileId: string) => {
 };
 
 describe("getBrowserDefaults profile resolution", () => {
+  it("inherits thread, project, then global defaults in order", async () => {
+    withDefaultProfile("google-chrome");
+    settings.current.browserScopedDefaultProfileIds = { thread: "work", project: "default" };
+    expect((await resolveBrowserDefaults(["thread", "project"])).profileId).toBe("work");
+    expect((await resolveBrowserDefaults(["missing", "project"])).profileId).toBe("default");
+    expect((await resolveBrowserDefaults(["missing"])).profileId).toBe("google-chrome");
+  });
+
   it("refuses incognito as the default", () => {
     expect(withDefaultProfile(INCOGNITO_BROWSER_PROFILE_ID).profileId).toBe(
       DEFAULT_BROWSER_PROFILE_ID,

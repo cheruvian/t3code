@@ -2,6 +2,7 @@ import {
   DEFAULT_BROWSER_PROFILE_ID,
   resolveBrowserProfiles,
   type BrowserProfile,
+  type ScopedThreadRef,
   type DesktopPreviewTabDefaults,
   type PreviewAppearancePreference,
   type PreviewViewportSetting,
@@ -12,6 +13,7 @@ import {
   ensureClientSettingsHydrated,
   getClientSettings,
   useClientSettings,
+  updateClientSettings,
 } from "~/hooks/useSettings";
 
 import { resolveResponsiveBrowserViewportSize } from "./browserViewportLayout";
@@ -25,14 +27,33 @@ export interface BrowserDefaults {
   readonly profileId: string;
 }
 
-const toBrowserDefaults = (settings: {
-  readonly browserDefaultViewport: PreviewViewportSetting;
-  readonly browserDefaultZoomFactor: PreviewZoomFactor;
-  readonly browserDefaultAppearance: PreviewAppearancePreference;
-  readonly browserAutoShowFloatingPreview: boolean;
-  readonly browserProfiles: ReadonlyArray<BrowserProfile>;
-  readonly browserDefaultProfileId: string;
-}): BrowserDefaults => {
+export function browserDefaultScopeKeys(thread: ScopedThreadRef, projectId?: string | null) {
+  return {
+    thread: JSON.stringify([thread.environmentId, "thread", thread.threadId]),
+    project: projectId ? JSON.stringify([thread.environmentId, "project", projectId]) : undefined,
+  };
+}
+
+export async function setScopedBrowserDefault(scope: string, profileId?: string) {
+  await ensureClientSettingsHydrated();
+  const ids = { ...getClientSettings().browserScopedDefaultProfileIds };
+  if (profileId === undefined) delete ids[scope];
+  else ids[scope] = profileId;
+  await updateClientSettings({ browserScopedDefaultProfileIds: ids });
+}
+
+const toBrowserDefaults = (
+  settings: {
+    readonly browserDefaultViewport: PreviewViewportSetting;
+    readonly browserDefaultZoomFactor: PreviewZoomFactor;
+    readonly browserDefaultAppearance: PreviewAppearancePreference;
+    readonly browserAutoShowFloatingPreview: boolean;
+    readonly browserProfiles: ReadonlyArray<BrowserProfile>;
+    readonly browserDefaultProfileId: string;
+    readonly browserScopedDefaultProfileIds?: Readonly<Record<string, string>>;
+  },
+  scopes: ReadonlyArray<string | undefined> = [],
+): BrowserDefaults => {
   const profiles = resolveBrowserProfiles(settings.browserProfiles);
   return {
     viewport: settings.browserDefaultViewport,
@@ -41,10 +62,14 @@ const toBrowserDefaults = (settings: {
     autoShowFloatingPreview: settings.browserAutoShowFloatingPreview,
     profiles,
     profileId:
-      profiles.find(
-        (profile) =>
-          profile.id === settings.browserDefaultProfileId && profile.kind !== "incognito",
-      )?.id ?? DEFAULT_BROWSER_PROFILE_ID,
+      [
+        ...scopes.map((key) =>
+          key === undefined ? undefined : settings.browserScopedDefaultProfileIds?.[key],
+        ),
+        settings.browserDefaultProfileId,
+      ].find((id) =>
+        profiles.some((profile) => profile.id === id && profile.kind !== "incognito"),
+      ) ?? DEFAULT_BROWSER_PROFILE_ID,
   };
 };
 
@@ -53,13 +78,15 @@ export function getBrowserDefaults(): BrowserDefaults {
 }
 
 /** New tabs retain their initial defaults, so wait for settings hydration. Read failures reject. */
-export async function resolveBrowserDefaults(): Promise<BrowserDefaults> {
+export async function resolveBrowserDefaults(
+  scopes?: ReadonlyArray<string | undefined>,
+): Promise<BrowserDefaults> {
   await ensureClientSettingsHydrated();
-  return getBrowserDefaults();
+  return toBrowserDefaults(getClientSettings(), scopes);
 }
 
-export function useBrowserDefaults(): BrowserDefaults {
-  return useClientSettings(toBrowserDefaults);
+export function useBrowserDefaults(scopes?: ReadonlyArray<string | undefined>): BrowserDefaults {
+  return useClientSettings((settings) => toBrowserDefaults(settings, scopes));
 }
 
 export function browserDefaultTabState(defaults: BrowserDefaults): DesktopPreviewTabDefaults {

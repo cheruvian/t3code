@@ -4272,8 +4272,10 @@ it.effect(
         expect(byDefault).toMatchObject({
           defaultProfileId: "profile-work",
           profiles: [
-            { id: "default", name: "Default" },
-            { id: "incognito", name: "Incognito", incognito: true },
+            { id: "default", name: "T3 Browser" },
+            { id: "incognito", name: "T3 Browser (Incognito)", incognito: true },
+            { id: "google-chrome", name: "Google Chrome" },
+            { id: "google-chrome-incognito", name: "Google Chrome (Incognito)", incognito: true },
             { id: "profile-work", name: "Work" },
           ],
         });
@@ -4281,7 +4283,7 @@ it.effect(
         expect(unknown).toMatchObject({
           _tag: "PreviewAutomationExecutionError",
           reason:
-            'No browser profile is named "Personal". Use one of: Default (id default), Incognito (id incognito), Work (id profile-work).',
+            'No browser profile is named "Personal". Use one of: T3 Browser (id default), T3 Browser (Incognito) (id incognito), Google Chrome (id google-chrome), Google Chrome (Incognito) (id google-chrome-incognito), Work (id profile-work).',
         });
       }),
     ).pipe(Effect.provide(layer)),
@@ -4382,8 +4384,10 @@ it.effect(
       expect(restarted).toMatchObject({
         defaultProfileId: "profile-shared",
         profiles: [
-          { id: "default", name: "Default" },
-          { id: "incognito", name: "Incognito", incognito: true },
+          { id: "default", name: "T3 Browser" },
+          { id: "incognito", name: "T3 Browser (Incognito)", incognito: true },
+          { id: "google-chrome", name: "Google Chrome" },
+          { id: "google-chrome-incognito", name: "Google Chrome (Incognito)", incognito: true },
           ...[...fromA, ...fromB].map(({ id, name }) => ({ id, name })),
         ],
       });
@@ -4498,8 +4502,10 @@ it.effect("profiles reported by one client survive another client's report", () 
       expect(yield* openWork()).toMatchObject({
         defaultProfileId: shared.id,
         profiles: [
-          { id: "default", name: "Default" },
-          { id: "incognito", name: "Incognito", incognito: true },
+          { id: "default", name: "T3 Browser" },
+          { id: "incognito", name: "T3 Browser (Incognito)", incognito: true },
+          { id: "google-chrome", name: "Google Chrome" },
+          { id: "google-chrome-incognito", name: "Google Chrome (Incognito)", incognito: true },
           { id: work.id, name: work.name },
           { id: shared.id, name: shared.name },
         ],
@@ -4512,7 +4518,7 @@ it.effect("profiles reported by one client survive another client's report", () 
       expect(removed).toMatchObject({
         _tag: "PreviewAutomationExecutionError",
         reason:
-          'No browser profile is named "profile-work". Use one of: Default (id default), Incognito (id incognito), Shared (id profile-shared).',
+          'No browser profile is named "profile-work". Use one of: T3 Browser (id default), T3 Browser (Incognito) (id incognito), Google Chrome (id google-chrome), Google Chrome (Incognito) (id google-chrome-incognito), Shared (id profile-shared).',
       });
     }),
   ).pipe(Effect.provide(layer)),

@@ -31,6 +31,7 @@ import {
   PREVIEW_ZOOM_LEVELS,
   findBrowserProfile,
   isBuiltInBrowserProfileId,
+  isGoogleChromeProfile,
   resolveBrowserProfiles,
   type BrowserImportSource,
   type PreviewAppearancePreference,
@@ -603,17 +604,20 @@ function BrowserAppearanceSetting({ disabled }: { readonly disabled: boolean }) 
 }
 
 function BrowserAudioSetting({ disabled }: { readonly disabled: boolean }) {
+  const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const muted = useAllBrowsersMuted();
   return (
     <SettingsRow
       {...searchableSetting("browser-mute-all")}
-      description="Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved."
+      description={gt(
+        "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved.",
+      )}
       control={
         <Switch
           disabled={disabled || muted === null}
           checked={muted ?? false}
-          aria-label="Mute all browsers"
+          aria-label={gt("Mute all browsers")}
           onCheckedChange={(checked) => void setAllBrowsersMuted(Boolean(checked))}
         />
       }
@@ -1683,7 +1687,9 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         <BrowserImportWizard
           source={importSession.source}
           destinationEnvironmentName={importSession.environmentName}
-          targetProfiles={listedProfiles.map((profile) => ({ id: profile.id, name: profile.name }))}
+          targetProfiles={listedProfiles
+            .filter((profile) => !isGoogleChromeProfile(profile.id))
+            .map((profile) => ({ id: profile.id, name: profile.name }))}
           canCreateProfile={settingsHydrated && !atProfileLimit}
           onImport={(input) =>
             runWizardImport(importSession.source, importSession.environmentId, input)

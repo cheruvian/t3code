@@ -13318,5 +13318,13 @@
   "081a5ac5c5536edf": "Go to parent thread",
   "170915793b245549": "Ready",
   "3de97f48fc08fea5": "Woke",
-  "4d43acc4e908c597": "Browser playing audio"
+  "4d43acc4e908c597": "Browser playing audio",
+  "3f9fe1eaa874ad8a": "Default ({profile})",
+  "4c61cfcfb7713179": "Thread browser default",
+  "8014b2469c2ad208": "Project browser default",
+  "08712a896e1d5bbb": "Could not save browser default",
+  "b38f8ed9feb0b0b4": "Inherit browser default",
+  "8e8acc4cadeaae75": "Unmute all browsers",
+  "463d413e46e65d5c": "Mute all browsers",
+  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved."
 }

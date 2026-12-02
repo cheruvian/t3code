@@ -6,7 +6,7 @@ import type * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
+import { GOOGLE_CHROME_BROWSER_PROFILE_ID, INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { it as effectIt } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -89,6 +89,21 @@ beforeEach(() => {
 });
 
 describe("ServerBrowserContexts", () => {
+  it("uses installed Chrome with a dedicated persistent profile", async () => {
+    launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
+    const configuration = options();
+    const pool = new ServerBrowserContexts(configuration);
+
+    await pool.contextFor(GOOGLE_CHROME_BROWSER_PROFILE_ID);
+
+    expect(configuration.executable).not.toHaveBeenCalled();
+    expect(launches.persistent).toHaveBeenCalledExactlyOnceWith(
+      NodePath.join(configuration.profilesDir, GOOGLE_CHROME_BROWSER_PROFILE_ID),
+      expect.objectContaining({ channel: "chrome", headless: false, chromiumSandbox: true }),
+    );
+    await pool.close();
+  });
+
   it.each([
     ["darwin", "--enable-gpu", "--disable-gpu"],
     ["linux", "--disable-gpu", "--enable-gpu"],
@@ -100,7 +115,10 @@ describe("ServerBrowserContexts", () => {
       launches.launch.mockResolvedValue(browser as unknown as Browser);
       launches.persistent.mockResolvedValue(makeContext() as unknown as BrowserContext);
       const config = options();
-      const pool = new ServerBrowserContexts({ ...config, chrome: { ...config.chrome, platform: hostPlatform } });
+      const pool = new ServerBrowserContexts({
+        ...config,
+        chrome: { ...config.chrome, platform: hostPlatform },
+      });
       await pool.contextFor("default", "agent");
       await pool.contextFor("default");
       for (const launch of [

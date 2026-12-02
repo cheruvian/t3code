@@ -10,7 +10,9 @@ import {
   FILL_PREVIEW_VIEWPORT,
   PREVIEW_ZOOM_LEVELS,
   findBrowserProfile,
+  GOOGLE_CHROME_INCOGNITO_PROFILE_ID,
   INCOGNITO_BROWSER_PROFILE_ID,
+  isGoogleChromeProfile,
   isBuiltInBrowserProfileId,
   resolveBrowserProfiles,
   type PreviewReportProfilesInput,
@@ -107,7 +109,11 @@ import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNaviga
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
 const SavedProfilesJson = Schema.fromJsonString(
-  Schema.Struct({ profiles: Schema.Array(BrowserProfile), defaultProfileId: BrowserProfileId }),
+  Schema.Struct({
+    profiles: Schema.Array(BrowserProfile),
+    defaultProfileId: BrowserProfileId,
+    scopedDefaultProfileIds: Schema.optional(Schema.Record(Schema.String, BrowserProfileId)),
+  }),
 );
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
@@ -1432,8 +1438,9 @@ const make = Effect.gen(function* () {
   ): Promise<ServerTab> => {
     const adopted = adoptedPages.get(tabKey(snapshot.threadId, snapshot.tabId));
     adoptedPages.delete(tabKey(snapshot.threadId, snapshot.tabId));
+    const usesGoogleChrome = isGoogleChromeProfile(snapshot.profileId);
     const desktop =
-      adopted === undefined && (await desktopRenders(snapshot))
+      !usesGoogleChrome && adopted === undefined && (await desktopRenders(snapshot))
         ? await connectDesktop(snapshot)
         : null;
     if (desktop) opened.push(desktop.close);
@@ -1451,7 +1458,8 @@ const make = Effect.gen(function* () {
       adopted === undefined &&
       desktop === null &&
       ((snapshot.automationOwner !== undefined && snapshot.profileId === undefined) ||
-        snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID);
+        snapshot.profileId === INCOGNITO_BROWSER_PROFILE_ID ||
+        snapshot.profileId === GOOGLE_CHROME_INCOGNITO_PROFILE_ID);
     const context =
       adopted?.page.context() ??
       desktop?.page.context() ??
@@ -1547,7 +1555,7 @@ const make = Effect.gen(function* () {
     await installPdfDocumentNavigation(cdp, { handleAuthRequests: !desktop });
     // The desktop's page is already a normal browser. A popup's first request
     // precedes this override, so its Sec-CH-UA brands still name HeadlessChrome.
-    if (!desktop) await presentAsChrome(cdp, host);
+    if (!desktop && !usesGoogleChrome) await presentAsChrome(cdp, host);
     if (!desktop) await recordCopies(cdp);
     if (!desktop) {
       await page.setViewportSize(fixedViewportSize(tab.setting) ?? UNATTACHED_FILL_VIEWPORT);
@@ -2324,6 +2332,7 @@ const make = Effect.gen(function* () {
     const profiles = resolveBrowserProfiles(input.profiles);
     return {
       profiles,
+      scopedDefaultProfileIds: input.scopedDefaultProfileIds ?? {},
       defaultProfileId:
         findBrowserProfile(profiles, input.defaultProfileId)?.id ?? DEFAULT_BROWSER_PROFILE_ID,
     };
@@ -2354,6 +2363,7 @@ const make = Effect.gen(function* () {
   let reportedProfiles: {
     readonly profiles: ReadonlyArray<BrowserProfile>;
     readonly defaultProfileId: string;
+    readonly scopedDefaultProfileIds: Readonly<Record<string, string>>;
   } | null = yield* decodeSavedProfiles(savedProfiles).pipe(
     Effect.map(resolveReportedProfiles),
     Effect.tapError((cause) =>
@@ -2387,6 +2397,9 @@ const make = Effect.gen(function* () {
     reportedProfiles = resolveReportedProfiles({
       profiles: [...byId.values()],
       defaultProfileId: latest.defaultProfileId,
+      ...(latest.scopedDefaultProfileIds === undefined
+        ? {}
+        : { scopedDefaultProfileIds: latest.scopedDefaultProfileIds }),
     });
   };
 
@@ -2395,6 +2408,7 @@ const make = Effect.gen(function* () {
     const contents = encodeSavedProfiles({
       profiles: catalogToSave.profiles.filter((profile) => !isBuiltInBrowserProfileId(profile.id)),
       defaultProfileId: catalogToSave.defaultProfileId,
+      scopedDefaultProfileIds: catalogToSave.scopedDefaultProfileIds,
     });
     if (contents === savedProfiles) return;
     yield* writeFileStringAtomically({ filePath: savedProfilesPath, contents }).pipe(
@@ -2450,13 +2464,33 @@ const make = Effect.gen(function* () {
   };
 
   /** Matches an id, then a case-insensitive name. Omitted means the reported default. */
-  const resolveOpenProfile = (requested: string | undefined): string | undefined => {
-    if (requested === undefined) return reportedProfiles?.defaultProfileId;
+  const resolveOpenProfile = async (requested: string | undefined, threadId: ThreadId) => {
+    if (requested === undefined) {
+      const report = reportedProfiles;
+      if (!report) return undefined;
+      const overrides = report.scopedDefaultProfileIds;
+      if (Object.keys(overrides).length > 0) {
+        const threadProfile = overrides[JSON.stringify([environmentId, "thread", threadId])];
+        if (findBrowserProfile(report.profiles, threadProfile)?.kind === "persistent") {
+          return threadProfile;
+        }
+        const thread = await runPromise(projections.getThreadShell(threadId));
+        const projectProfile = thread?.projectId
+          ? overrides[JSON.stringify([environmentId, "project", thread.projectId])]
+          : undefined;
+        if (findBrowserProfile(report.profiles, projectProfile)?.kind === "persistent") {
+          return projectProfile;
+        }
+      }
+      return report.defaultProfileId;
+    }
     const profiles = reportedProfiles?.profiles ?? BUILT_IN_BROWSER_PROFILES;
     const wanted = requested.toLowerCase();
     const match =
       findBrowserProfile(profiles, requested) ??
-      profiles.find((profile) => profile.name.toLowerCase() === wanted);
+      profiles.find(
+        (profile) => profile.name.toLowerCase() === wanted || profile.id.toLowerCase() === wanted,
+      );
     if (match) return match.id;
     throw new ServerBrowserPage.ServerBrowserOperationError({
       tag: "PreviewAutomationUnknownProfileError",
@@ -3077,7 +3111,9 @@ const make = Effect.gen(function* () {
               "An approved script is using this tab. Wait for credential_broker_exec to finish before inspecting or operating it.",
           });
         const navigationTimeout = Math.min(request.timeoutMs, NAVIGATION_TIMEOUT_MS);
-        const profileId = existing ? undefined : resolveOpenProfile(open.profileId);
+        const profileId = existing
+          ? undefined
+          : await resolveOpenProfile(open.profileId, ThreadId.make(request.threadId));
         if (!existing) closeIdleAgentTabs();
         const tab =
           existing ??
