@@ -43,7 +43,13 @@ Inside the consumer, POST JSON to `process.env.T3_BROWSER_URL` with one of these
 
 Other preview actions wait during script access. Human takeover stops subsequent script actions. The endpoint closes when the credential invocation ends. ACP CLI users can add `--browser-tab TAB_ID` to `exec`.
 
-For multi-step sign-in, fill the visible username/email field and submit Continue/Next, then wait for the password field before filling and submitting it. Do not assume both fields appear together or treat an absent password field as invalid credentials. Keep both steps inside the approved credential consumer and hand off to the human when MFA appears.
+For multi-step sign-in, fill the visible username/email field and submit Continue/Next, then wait for the password field before filling and submitting it. Do not assume both fields appear together or treat an absent password field as invalid credentials. Keep both steps inside the approved credential consumer. For email OTP prompts, follow the email verification flow below; hand other MFA prompts to the human.
+
+## Email verification codes
+
+When an OTP screen says a code was sent by email, check for a saved mailbox login matching the recipient before asking the human for the code. Use an existing authorized mailbox session when available. Otherwise request `field: "login"` through `credential_broker_exec` for the email provider's hostname; the human selects the matching mailbox login. If hostname matching misses it, direct the human to **Search Bitwarden** in Credential access. Do not choose an unrelated account or infer a full recipient from a masked address.
+
+Use a focused approved consumer to verify the mailbox account, retrieve only the verification message for the current sign-in, and submit its code. Keep credentials, message contents, and codes inside the consumer, out of model context, chat, tool arguments, snapshots, recordings, and logs. Do not mark unrelated messages read or change mailbox settings. If matching mailbox access is unavailable, use `request_secret` for the code. Authenticator, SMS, push, and hardware-key challenges still require their corresponding human interaction; mailbox access does not satisfy them.
 
 ## Sign in with Google
 
