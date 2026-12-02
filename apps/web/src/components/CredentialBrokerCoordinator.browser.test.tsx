@@ -392,3 +392,83 @@ it("a locked request can report no saved password with a human reason", async ()
     },
   });
 });
+
+it("requires a destination for generated logins and keeps save failures visible until dismissed", async () => {
+  const request: CredentialBrokerState["requests"][number] = {
+    requestId: "generated-request",
+    state: "pending",
+    site: "example.test",
+    field: "login",
+    label: "Create login",
+    reason: "Create a test account",
+    clientClaim: "test",
+    ttlSeconds: 60,
+    approvalDeadline: null,
+    argv: ["test"],
+    cwd: "/test",
+    generatedLogin: true,
+    destinationAccounts: ["Personal", "Work"],
+    candidates: [{ id: "generate-new-login", name: "Create new login", hosts: ["example.test"] }],
+  };
+  const state: CredentialBrokerState = {
+    status: "ready",
+    mode: "test",
+    requests: [request],
+    notices: [],
+    grants: [],
+  };
+  mocks.run.mockReset();
+  mocks.run.mockResolvedValue({ _tag: "Success" });
+  mocks.allowed = new Set(["environment"]);
+  mocks.results = new Map([["environment", AsyncResult.success(state)]]);
+  await using screen = await render(<CredentialBrokerCoordinator />);
+  await expect
+    .element(page.getByRole("button", { name: "Allow once", exact: true }))
+    .toBeDisabled();
+  await expect
+    .element(page.getByRole("button", { name: "Duration: unlimited" }))
+    .not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("button", { name: "No password exists" }))
+    .not.toBeInTheDocument();
+  await page.getByRole("combobox", { name: "Destination vault" }).click();
+  await page.getByRole("option", { name: "Work", exact: true }).click();
+  await page.getByRole("button", { name: "Allow once", exact: true }).click();
+  expect(mocks.run).toHaveBeenCalledWith({
+    environmentId: "environment",
+    input: {
+      type: "decide",
+      requestId: request.requestId,
+      decision: "once",
+      candidateId: "generate-new-login",
+      generateAccount: "Work",
+    },
+  });
+  mocks.results.set(
+    "environment",
+    AsyncResult.success({ ...state, requests: [{ ...request, state: "saving" }] }),
+  );
+  await screen.rerender(<CredentialBrokerCoordinator />);
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  mocks.results.set(
+    "environment",
+    AsyncResult.success({
+      ...state,
+      requests: [
+        {
+          ...request,
+          state: "failed",
+          writeOutcome: "rejected",
+          error: "Bitwarden rejected the save. No login was saved.",
+        },
+      ],
+    }),
+  );
+  await screen.rerender(<CredentialBrokerCoordinator />);
+  await expect
+    .element(page.getByText("example.test · Bitwarden rejected the save. No login was saved."))
+    .toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await screen.rerender(<CredentialBrokerCoordinator />);
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});

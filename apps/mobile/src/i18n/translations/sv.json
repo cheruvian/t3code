@@ -5907,5 +5907,10 @@
   "c7fe7527d44401b2": "Lägg till avslagsorsak (valfritt)",
   "fad36bc7c29b055e": "Avslagsorsak",
   "e4aa28348b1271fb": "Skickas till agenten. Ta inte med lösenord.",
-  "7fc942730b70c6e6": "Inget lösenord finns"
+  "7fc942730b70c6e6": "Inget lösenord finns",
+  "2a782abc74a07781": "Kunde inte nå hanteringen av inloggningsuppgifter. Kontrollera anslutningen och behörigheterna.",
+  "465eb0f519141300": "Spara i valv",
+  "d7794c0060ea4320": "Lås upp målvalvet innan du godkänner.",
+  "7cccd0b0ae89b0b2": "Skapar en ny inloggning med ett genererat lösenord. Åtkomsten gäller endast den här åtgärden.",
+  "dd77cdd6ef48108e": "Ny inloggning"
 }

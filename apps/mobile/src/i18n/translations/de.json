@@ -5907,5 +5907,10 @@
   "c7fe7527d44401b2": "Ablehnungsgrund hinzufügen (optional)",
   "fad36bc7c29b055e": "Ablehnungsgrund",
   "e4aa28348b1271fb": "Wird an den Agenten gesendet. Keine Passwörter eingeben.",
-  "7fc942730b70c6e6": "Kein Passwort vorhanden"
+  "7fc942730b70c6e6": "Kein Passwort vorhanden",
+  "2a782abc74a07781": "Zugangsdatenverwaltung nicht erreichbar. Prüfe deine Verbindung und Berechtigungen.",
+  "465eb0f519141300": "Im Tresor speichern",
+  "d7794c0060ea4320": "Entsperre den Zieltresor vor der Genehmigung.",
+  "7cccd0b0ae89b0b2": "Erstellt einen neuen Login mit einem generierten Passwort. Der Zugriff gilt nur für diesen Vorgang.",
+  "dd77cdd6ef48108e": "Neuer Login"
 }

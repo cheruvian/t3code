@@ -948,28 +948,30 @@ for (const searchFails of [false, true]) {
   });
 }
 
-test("save failure leaves a private actionable error and a request that can be denied", async (t) => {
+test("save failure finishes execution with actionable diagnostics and cannot be approved again", async (t) => {
   const provider = new SavingProvider();
   provider.create = async () => {
     throw new Error("private-vault-error");
   };
   const { broker, caller, input, runtime } = await setup(t, { provider });
   const { execution, request } = await pending(broker, caller, input);
-  await assert.rejects(
-    broker.action("human", {
-      type: "saveLogin",
-      requestId: request.requestId,
-      username: "user",
-      password: "password",
-    }),
-    /Could not save/,
-  );
-  assert.equal(broker.state().requests[0].state, "pending");
-  assert.match(broker.state().requests[0].error, /Check Bitwarden before retrying/);
+  await broker.action("human", {
+    type: "saveLogin",
+    requestId: request.requestId,
+    username: "user",
+    password: "password",
+  });
+  const result = await execution;
+  assert.equal(result.state, "failed");
+  assert.equal(result.failureCode, "vault_write_unconfirmed");
+  assert.equal(result.writeOutcome, "unknown");
+  assert.match(broker.state().requests[0].error, /Find the existing login/);
   assert.equal(JSON.stringify(broker.state()).includes("private-vault-error"), false);
   assert.deepEqual(await readdir(join(runtime, "leases")), []);
-  await broker.action("human", { type: "decide", requestId: request.requestId, decision: "deny" });
-  assert.equal((await execution).state, "denied");
+  await assert.rejects(
+    broker.action("human", { type: "decide", requestId: request.requestId, decision: "once" }),
+    /no longer/,
+  );
 });
 
 test("stop during a save prevents credential delivery and concurrent saves", async (t) => {
@@ -1982,4 +1984,33 @@ test("unlock setup errors retain their safe cause on the affected vault", async 
     broker.state().profiles.find((entry) => entry.directory === profile).error,
     "Could not create the CLI profile directory.",
   );
+});
+
+test("generated approval exposes vault choices and uses the human destination for this operation only", async (t) => {
+  const provider = new SavingProvider();
+  provider.accounts = ["Personal", "Work"];
+  const { broker, caller, input } = await setup(t, { provider });
+  const { execution, request } = await pending(broker, caller, {
+    ...input,
+    generateUsername: "new@example.com",
+  });
+  assert.equal(request.generatedLogin, true);
+  assert.deepEqual(request.destinationAccounts, ["Personal", "Work"]);
+  assert.equal(request.canSave, false);
+  await assert.rejects(
+    broker.action("human", { type: "decide", requestId: request.requestId, decision: "always" }),
+    /once/,
+  );
+  await broker.action("human", {
+    type: "decide",
+    requestId: request.requestId,
+    decision: "once",
+    generateAccount: "Work",
+  });
+  const result = await execution;
+  assert.equal(result.state, "completed");
+  assert.equal(result.writeOutcome, "saved");
+  assert.equal(provider.saved.account, "Work");
+  assert.equal(broker.state().grants.length, 0);
+  assert.ok(!JSON.stringify(result).includes(provider.saved.password));
 });

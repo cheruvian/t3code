@@ -116,6 +116,55 @@ export class BrokerError extends Error {
   }
 }
 
+export const vaultFailures = {
+  vault_provider_unavailable: {
+    outcome: "not_attempted",
+    message:
+      "Bitwarden CLI could not start. Check the vault executable and its permissions. No login was saved.",
+  },
+  vault_destination_required: {
+    outcome: "not_attempted",
+    message: "Choose a destination vault. No login was saved.",
+  },
+  vault_destination_unavailable: {
+    outcome: "not_attempted",
+    message:
+      "The destination vault is locked or unavailable. Unlock it before approving. No login was saved.",
+  },
+  vault_login_expired: {
+    outcome: "rejected",
+    message: "Bitwarden sign-in expired. Sign in to this vault again. The login was not saved.",
+  },
+  vault_write_rejected: {
+    outcome: "rejected",
+    message:
+      "Bitwarden rejected the save. Check this vault's write permissions. The login was not saved.",
+  },
+  vault_write_timeout: {
+    outcome: "unknown",
+    message:
+      "Bitwarden save timed out. The login may have been saved. Find the existing login before creating another.",
+  },
+  vault_response_invalid: {
+    outcome: "unknown",
+    message:
+      "Bitwarden returned an invalid save response. The login may have been saved. Find the existing login before creating another.",
+  },
+  vault_write_unconfirmed: {
+    outcome: "unknown",
+    message:
+      "Bitwarden save could not be confirmed. Find the existing login before creating another.",
+  },
+  credential_prepare_failed: {
+    outcome: "saved",
+    message:
+      "The login was saved, but credential access could not be prepared. Request the saved login instead of creating another.",
+  },
+};
+export function vaultFailure(code = "vault_write_unconfirmed") {
+  return new BrokerError(vaultFailures[code].message, 502, code);
+}
+
 export function parseRequest(input, { allowCommandName = false } = {}) {
   const result = (allowCommandName ? namedCommandSchema : requestSchema).safeParse(input);
   if (!result.success)

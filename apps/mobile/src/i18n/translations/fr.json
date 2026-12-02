@@ -5901,5 +5901,10 @@
   "c7fe7527d44401b2": "Ajouter un motif de refus (facultatif)",
   "fad36bc7c29b055e": "Motif de refus",
   "e4aa28348b1271fb": "Envoyé à l’agent. N’incluez aucun mot de passe.",
-  "7fc942730b70c6e6": "Aucun mot de passe n’existe"
+  "7fc942730b70c6e6": "Aucun mot de passe n’existe",
+  "2a782abc74a07781": "Impossible d’accéder au gestionnaire d’identifiants. Vérifiez votre connexion et vos autorisations.",
+  "465eb0f519141300": "Enregistrer dans le coffre",
+  "d7794c0060ea4320": "Déverrouillez le coffre de destination avant d’approuver.",
+  "7cccd0b0ae89b0b2": "Crée un nouvel identifiant avec un mot de passe généré. L’accès s’applique uniquement à cette opération.",
+  "dd77cdd6ef48108e": "Nouvel identifiant"
 }

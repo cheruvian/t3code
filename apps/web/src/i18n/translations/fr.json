@@ -13327,5 +13327,13 @@
   "b38f8ed9feb0b0b4": "Inherit browser default",
   "8e8acc4cadeaae75": "Unmute all browsers",
   "463d413e46e65d5c": "Mute all browsers",
-  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved."
+  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved.",
+  "2a782abc74a07781": "Impossible d’accéder au gestionnaire d’identifiants. Vérifiez votre connexion et vos autorisations.",
+  "0d8898b24b9f8211": "Vérifiez cette demande avant d’autoriser l’accès.",
+  "465eb0f519141300": "Enregistrer dans le coffre",
+  "fac82f3571f5a914": "Coffre de destination",
+  "0c0c79e22560dd64": "Choisir un coffre",
+  "d7794c0060ea4320": "Déverrouillez le coffre de destination avant d’approuver.",
+  "7cccd0b0ae89b0b2": "Crée un nouvel identifiant avec un mot de passe généré. L’accès s’applique uniquement à cette opération.",
+  "dd77cdd6ef48108e": "Nouvel identifiant"
 }

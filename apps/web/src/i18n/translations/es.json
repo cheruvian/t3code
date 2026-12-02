@@ -13322,5 +13322,13 @@
   "b38f8ed9feb0b0b4": "Inherit browser default",
   "8e8acc4cadeaae75": "Unmute all browsers",
   "463d413e46e65d5c": "Mute all browsers",
-  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved."
+  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved.",
+  "2a782abc74a07781": "No se pudo acceder al gestor de credenciales. Comprueba la conexión y los permisos.",
+  "0d8898b24b9f8211": "Revisa esta solicitud antes de permitir el acceso.",
+  "465eb0f519141300": "Guardar en la bóveda",
+  "fac82f3571f5a914": "Bóveda de destino",
+  "0c0c79e22560dd64": "Elige una bóveda",
+  "d7794c0060ea4320": "Desbloquea la bóveda de destino antes de aprobar.",
+  "7cccd0b0ae89b0b2": "Crea un nuevo inicio de sesión con una contraseña generada. El acceso solo se aplica a esta operación.",
+  "dd77cdd6ef48108e": "Nuevo inicio de sesión"
 }

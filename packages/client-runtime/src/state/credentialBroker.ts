@@ -1,4 +1,7 @@
-import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import { CredentialBrokerError, type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {
@@ -78,4 +81,13 @@ export function reconcileCredentialDialog(
             (previous.attentionKey !== attentionKey || matchesViewedThread)) ||
           (previous.viewKey === viewKey && previous.attentionKey === null && previous.open),
       };
+}
+
+export function credentialBrokerActionError(cause: Cause.Cause<unknown>): string | undefined {
+  return Option.getOrUndefined(
+    Option.map(
+      Option.filter(Cause.findErrorOption(cause), Schema.is(CredentialBrokerError)),
+      (error) => new CredentialBrokerError({ code: error.code }).message,
+    ),
+  );
 }

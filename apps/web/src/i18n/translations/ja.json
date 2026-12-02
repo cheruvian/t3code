@@ -13263,5 +13263,13 @@
   "b38f8ed9feb0b0b4": "Inherit browser default",
   "8e8acc4cadeaae75": "Unmute all browsers",
   "463d413e46e65d5c": "Mute all browsers",
-  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved."
+  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved.",
+  "2a782abc74a07781": "認証情報管理に接続できませんでした。接続と権限を確認してください。",
+  "0d8898b24b9f8211": "アクセスを許可する前に、このリクエストを確認してください。",
+  "465eb0f519141300": "保管庫に保存",
+  "fac82f3571f5a914": "保存先の保管庫",
+  "0c0c79e22560dd64": "保管庫を選択",
+  "d7794c0060ea4320": "承認する前に保存先の保管庫のロックを解除してください。",
+  "7cccd0b0ae89b0b2": "生成されたパスワードで新しいログイン情報を作成します。アクセスはこの操作にのみ適用されます。",
+  "dd77cdd6ef48108e": "新しいログイン情報"
 }

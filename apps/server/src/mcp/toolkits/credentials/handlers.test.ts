@@ -58,6 +58,12 @@ it("forwards only known broker failure codes and suppresses arbitrary provider e
   expect(unavailable.code).toBe("consumer_unavailable");
   expect(unavailable.message).toContain("No vault search or approval was started");
   expect(unavailable.message).not.toContain(marker);
+  const saveFailure = CredentialBroker.safeBrokerFailure({
+    code: "vault_write_rejected",
+    message: marker,
+  });
+  expect(saveFailure.code).toBe("vault_write_rejected");
+  expect(saveFailure.message).not.toContain(marker);
   for (const error of [new Error(marker), { code: marker, message: marker }]) {
     const failure = CredentialBroker.safeBrokerFailure(error);
     expect(failure.code).toBe("broker_unavailable");

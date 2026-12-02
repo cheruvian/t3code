@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fork, spawn } from "node:child_process";
-import { BrokerError, GUIDANCE, parseRequest } from "./common.js";
+import { BrokerError, GUIDANCE, parseRequest, vaultFailure, vaultFailures } from "./common.js";
 import { GrantStore, commandScope, scopeKey, approvalScope } from "./grants.js";
 
 const leaseName = /^lease-[a-f0-9-]{36}\.secret$/;
@@ -161,13 +161,13 @@ export class Broker {
     if (
       generateUsername !== undefined &&
       this.provider.accounts &&
-      (generateAccount === undefined
-        ? this.provider.accounts.length !== 1
-        : !this.provider.accounts.includes(generateAccount))
+      generateAccount !== undefined &&
+      !this.provider.accounts.includes(generateAccount)
     )
       throw new BrokerError(
         "Choose an unlocked destination account before generating a login.",
         400,
+        "vault_destination_unavailable",
       );
     const request = {
       ...data,
@@ -199,8 +199,11 @@ export class Broker {
     this.#requests.set(request.request_id, request);
     this.changed();
     if (generateUsername !== undefined) {
+      request.generatedLogin = true;
       request.generateUsername = generateUsername;
-      request.generateAccount = generateAccount;
+      request.generateAccount =
+        generateAccount ??
+        (this.provider.accounts?.length === 1 ? this.provider.accounts[0] : undefined);
       request.allow_save = false;
       request.allow_search = false;
       request.allow_save_host = false;
@@ -423,6 +426,11 @@ export class Broker {
       result.allow_save = request.allow_save === true;
       result.allow_search = request.allow_search === true;
       result.allow_save_host = request.allow_save_host === true;
+      if (request.generatedLogin) {
+        result.generatedLogin = true;
+        if (request.generateAccount !== undefined) result.generateAccount = request.generateAccount;
+        result.destinationAccounts = this.provider.accounts ?? [];
+      }
       if (request.search_query !== undefined) result.search_query = request.search_query;
     }
     if (state === "active" && request.kind === "file") result.path = request.path;
@@ -436,6 +444,7 @@ export class Broker {
       if (request.exit_code !== undefined) result.exit_code = request.exit_code;
       if (request.signal) result.signal = request.signal;
     }
+    if (request.writeOutcome) result.writeOutcome = request.writeOutcome;
     if (request.failure_code) result.failure_code = request.failure_code;
     if (error) result.error = error;
     return result;
@@ -507,8 +516,11 @@ export class Broker {
       throw new BrokerError("Login does not match the requested account filters.", 400);
     request.state = "saving";
     request.error = undefined;
+    request.failure_code = undefined;
+    request.writeOutcome = undefined;
     try {
       const candidate = await this.provider.create(request.site, login);
+      request.writeOutcome = "saved";
       await this.sweep();
       // Saving in the vault cannot authorize a caller that was stopped meanwhile.
       if (request.state !== "saving" || this.#closing) return;
@@ -516,13 +528,27 @@ export class Broker {
       request.candidates.push(candidate);
       request.state = "pending";
       return await this.decide(id, true, candidate.item_id);
-    } catch {
-      if (request.state === "saving") {
-        request.error = "Could not confirm the saved login. Check Bitwarden before retrying.";
-        request.state = "pending";
-      }
-      throw new BrokerError("Could not save and use the login.", 502);
+    } catch (error) {
+      if (terminal.has(request.state)) return this.public(request);
+      const code =
+        request.writeOutcome === "saved"
+          ? "credential_prepare_failed"
+          : error instanceof BrokerError && Object.hasOwn(vaultFailures, error.code)
+            ? error.code
+            : "vault_write_unconfirmed";
+      request.failure_code = code;
+      request.writeOutcome = vaultFailures[code].outcome;
+      request.error = vaultFailures[code].message;
+      request.state = "failed";
+      return this.public(request);
     }
+  }
+  destinationError(request, code) {
+    request.failure_code = code;
+    request.writeOutcome = "not_attempted";
+    request.error = vaultFailures[code].message;
+    this.changed();
+    return this.public(request);
   }
   async decide(id, approve, itemId, always = false, automaticGrant, options = {}) {
     await this.sweep();
@@ -546,6 +572,26 @@ export class Broker {
         throw new BrokerError("Generated logins require allow once.", 400);
       if (itemId !== undefined && itemId !== "generate-new-login")
         throw new BrokerError("Choose the new generated login.", 400);
+      if (options.generateAccount !== undefined) {
+        if (
+          request.generateAccount !== undefined &&
+          options.generateAccount !== request.generateAccount
+        )
+          throw vaultFailure("vault_destination_unavailable");
+        if (
+          typeof options.generateAccount !== "string" ||
+          !this.provider.accounts?.includes(options.generateAccount)
+        )
+          return this.destinationError(request, "vault_destination_unavailable");
+        request.generateAccount = options.generateAccount;
+      }
+      if (this.provider.accounts && !this.provider.accounts.includes(request.generateAccount))
+        return this.destinationError(
+          request,
+          request.generateAccount === undefined
+            ? "vault_destination_required"
+            : "vault_destination_unavailable",
+        );
       const username = request.generateUsername;
       request.allow_save = true;
       try {
@@ -683,9 +729,14 @@ export class Broker {
       if (file) await unlink(file).catch(() => {});
       if (request.state === "preparing") {
         request.state = "failed";
-        request.failure_code = "credential_delivery_failed";
+        request.failure_code =
+          request.writeOutcome === "saved"
+            ? "credential_prepare_failed"
+            : "credential_delivery_failed";
         request.error =
-          "Credential delivery failed. Check the provider in the human terminal; no provider output is exposed.";
+          request.writeOutcome === "saved"
+            ? vaultFailures.credential_prepare_failed.message
+            : "Credential delivery failed. Check the provider in the human terminal; no provider output is exposed.";
       }
     }
     return this.public(request);

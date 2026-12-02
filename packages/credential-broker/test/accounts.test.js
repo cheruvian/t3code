@@ -31,7 +31,7 @@ test("separate accounts with identical item IDs resolve only in their own vault"
   assert.equal(await provider.get(candidates[0].item_id), "personal-secret");
   assert.equal(await provider.get(candidates[1].item_id), "work-secret");
   await assert.rejects(provider.get("same-id"));
-  await assert.rejects(provider.create("example.com", {}), /Choose an account/);
+  await assert.rejects(provider.create("example.com", {}), { code: "vault_destination_required" });
   const saved = await provider.create("example.com", { account: "work" });
   assert.equal(await provider.get(saved.item_id), "work-secret");
   await assert.rejects(provider.create("example.com", { account: "missing" }));

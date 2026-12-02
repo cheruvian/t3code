@@ -5901,5 +5901,10 @@
   "c7fe7527d44401b2": "Adicionar motivo da recusa (opcional)",
   "fad36bc7c29b055e": "Motivo da recusa",
   "e4aa28348b1271fb": "Enviado ao agente. Não inclua senhas.",
-  "7fc942730b70c6e6": "Não existe senha"
+  "7fc942730b70c6e6": "Não existe senha",
+  "2a782abc74a07781": "Não foi possível acessar o gerenciador de credenciais. Verifique sua conexão e permissões.",
+  "465eb0f519141300": "Salvar no cofre",
+  "d7794c0060ea4320": "Desbloqueie o cofre de destino antes de aprovar.",
+  "7cccd0b0ae89b0b2": "Cria um novo login com uma senha gerada. O acesso se aplica somente a esta operação.",
+  "dd77cdd6ef48108e": "Novo login"
 }

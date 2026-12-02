@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { getDomain } from "tldts";
 import { isIP } from "node:net";
-import { BrokerError, siteHost } from "./common.js";
+import { BrokerError, siteHost, vaultFailure, vaultFailures } from "./common.js";
 
 function matchingHosts(record, site) {
   const domain = site === undefined ? null : getDomain(site, { allowPrivateDomains: true });
@@ -238,7 +238,22 @@ function run(executable, args, env, timeout = 30_000, input) {
                 ? "Bitwarden did not accept the master password."
                 : "Bitwarden vault unlock failed. Confirm CLI login and unlock in a human terminal.";
           }
-          reject(new BrokerError(message, 502));
+          if (args[0] === "create" || args[0] === "edit") {
+            const code = ["ENOENT", "EACCES"].includes(error.code)
+              ? "vault_provider_unavailable"
+              : error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"
+                ? "vault_response_invalid"
+                : error.killed
+                  ? "vault_write_timeout"
+                  : /not logged in|unauthenticated|invalid_grant|session.*expired/i.test(stderr)
+                    ? "vault_login_expired"
+                    : /forbidden|permission denied|not authorized|access denied|insufficient.*permission/i.test(
+                          stderr,
+                        )
+                      ? "vault_write_rejected"
+                      : "vault_write_unconfirmed";
+            reject(vaultFailure(code));
+          } else reject(new BrokerError(message, 502));
         } else resolve(stdout);
       },
     );
@@ -457,7 +472,7 @@ export class BitwardenProvider {
     return this.search(site, progress, field, query);
   }
   async create(site, { username, password, authProvider }) {
-    if (!this.#session) throw new BrokerError("Vault is locked.", 503);
+    if (!this.#session) throw vaultFailure("vault_destination_unavailable");
     if (
       authProvider !== undefined &&
       (authProvider !== "google" ||
@@ -496,14 +511,20 @@ export class BitwardenProvider {
         30_000,
         Buffer.from(JSON.stringify(item)).toString("base64"),
       );
-      const record = JSON.parse(raw);
+      let record;
+      try {
+        record = JSON.parse(raw);
+      } catch {
+        throw vaultFailure("vault_response_invalid");
+      }
       if (
+        !record ||
         !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(record.id) ||
         record.type !== 1 ||
         !matchingHosts(record, site).length ||
         (authProvider && googleIdentity(record) !== username)
       )
-        throw new Error();
+        throw vaultFailure("vault_response_invalid");
       this.invalidateIndex();
       return {
         item_id: record.id,
@@ -511,11 +532,9 @@ export class BitwardenProvider {
         hosts: [site],
         ...(username ? { username: username.slice(0, 320) } : {}),
       };
-    } catch {
-      throw new BrokerError(
-        "Could not confirm the saved login. Check Bitwarden before retrying.",
-        502,
-      );
+    } catch (error) {
+      if (error instanceof BrokerError && Object.hasOwn(vaultFailures, error.code)) throw error;
+      throw vaultFailure();
     }
   }
   async addHost(item, field, site) {

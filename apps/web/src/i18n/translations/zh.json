@@ -13341,5 +13341,13 @@
   "b38f8ed9feb0b0b4": "Inherit browser default",
   "8e8acc4cadeaae75": "Unmute all browsers",
   "463d413e46e65d5c": "Mute all browsers",
-  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved."
+  "bd24d18470405044": "Silence all Browser panels across threads, including new tabs, until you unmute or quit T3 Code. Individual tab mute choices are preserved.",
+  "2a782abc74a07781": "无法连接凭据管理。请检查连接和权限。",
+  "0d8898b24b9f8211": "允许访问前，请先检查此请求。",
+  "465eb0f519141300": "保存到密码库",
+  "fac82f3571f5a914": "目标密码库",
+  "0c0c79e22560dd64": "选择密码库",
+  "d7794c0060ea4320": "请先解锁目标密码库，再批准请求。",
+  "7cccd0b0ae89b0b2": "使用生成的密码创建新的登录信息。访问权限仅适用于本次操作。",
+  "dd77cdd6ef48108e": "新登录信息"
 }

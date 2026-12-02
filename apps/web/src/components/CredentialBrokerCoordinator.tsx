@@ -1,5 +1,6 @@
 import { useParams } from "@tanstack/react-router";
 import {
+  credentialBrokerActionError,
   credentialDialogAttentionKey,
   reconcileCredentialDialog,
   type CredentialDialogPresentation,
@@ -172,7 +173,10 @@ function EnvironmentBroker({
     if (input.type === "unlock") setSelectedTab("accounts");
     const response = await run({ environmentId, input });
     if (response._tag === "Failure")
-      setError("Could not complete the action. Check connection, permissions, and vault status.");
+      setError(
+        credentialBrokerActionError(response.cause) ??
+          gt("Could not reach Credential access. Check your connection and permissions."),
+      );
     else {
       setError(undefined);
       if (input.type === "revoke") setPresentation((current) => ({ ...current, open: false }));
@@ -198,14 +202,23 @@ function EnvironmentBroker({
     state?.requests.filter(
       (r) => !r.grantId && ["pending", "awaiting_unlock", "searching"].includes(r.state),
     ) ?? [];
-  const attentionKey = pending.length
-    ? JSON.stringify(pending.map((request) => request.requestId).sort())
+  const attentionRequests =
+    state?.requests.filter(
+      (request) =>
+        !request.grantId &&
+        (["pending", "awaiting_unlock", "searching", "saving", "preparing", "running"].includes(
+          request.state,
+        ) ||
+          (request.state === "failed" && request.writeOutcome !== undefined)),
+    ) ?? [];
+  const attentionKey = attentionRequests.length
+    ? JSON.stringify(attentionRequests.map((request) => request.requestId).sort())
     : null;
   let nextPresentation = reconcileCredentialDialog(
     presentation,
     viewKey,
     attentionKey,
-    credentialDialogAttentionKey(pending, environmentId, viewedThread) !== null,
+    credentialDialogAttentionKey(attentionRequests, environmentId, viewedThread) !== null,
   );
   if (selection !== lastSelection) {
     setLastSelection(selection);
@@ -239,7 +252,7 @@ function EnvironmentBroker({
               {locked
                 ? "Use your Bitwarden master password to unlock your saved credentials."
                 : hasRequests
-                  ? "Choose a credential and how long to allow access."
+                  ? gt("Review this request before allowing access.")
                   : "Manage your vault and saved permissions."}
             </DialogDescription>
           </DialogHeader>
@@ -351,11 +364,13 @@ function EnvironmentBroker({
                           act={act}
                         />
                       ))}
-                    {state?.status === "ready" && !hasRequests && (
-                      <p className="text-sm text-muted-foreground">
-                        Your vault is ready. New requests ask for permission here.
-                      </p>
-                    )}
+                    {state?.status === "ready" &&
+                      !hasRequests &&
+                      !state.requests.some((request) => request.state === "failed") && (
+                        <p className="text-sm text-muted-foreground">
+                          Your vault is ready. New requests ask for permission here.
+                        </p>
+                      )}
                     {state?.requests
                       .filter((request) =>
                         [
@@ -371,8 +386,12 @@ function EnvironmentBroker({
                       .map((request) => (
                         <p
                           key={request.requestId}
-                          role="status"
-                          className="text-sm text-muted-foreground"
+                          role={request.state === "failed" ? "alert" : "status"}
+                          className={
+                            request.state === "failed"
+                              ? "text-sm text-destructive"
+                              : "text-sm text-muted-foreground"
+                          }
                         >
                           {request.site} ·{" "}
                           {request.state === "expired"
@@ -383,6 +402,11 @@ function EnvironmentBroker({
                               : request.state === "completed"
                                 ? "Program finished. Check its result before continuing."
                                 : `Request ${request.state}.`}
+                          {request.state === "failed" && request.generateAccount && (
+                            <span className="block">
+                              {gt("Save to vault")} · {request.generateAccount}
+                            </span>
+                          )}
                         </p>
                       ))}
                   </>
@@ -691,6 +715,12 @@ function ApprovalCard({
     : "Unverified caller";
   const [chosenId, setSelection] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [destination, setDestination] = useState<string>();
+  const generated = request.generatedLogin === true;
+  const destinationAccount = request.generateAccount ?? destination;
+  const destinationReady =
+    !generated ||
+    (!!destinationAccount && !!request.destinationAccounts?.includes(destinationAccount));
   const [approvalScope, setApprovalScope] = useState<"thread" | "project" | "t3">("thread");
   const [durationSeconds, setDurationSeconds] = useState<3600 | undefined>();
   const [saveHost, setSaveHost] = useState(false);
@@ -707,7 +737,8 @@ function ApprovalCard({
   const selected = request.candidates.find((candidate) => candidate.id === selection);
   const isSshKey = request.field === "sshKey";
   const processing = ["saving", "preparing", "running"].includes(request.state);
-  const canAlways = !!request.origin && (!selected?.hostMismatch || request.canSaveHost === true);
+  const canAlways =
+    !generated && !!request.origin && (!selected?.hostMismatch || request.canSaveHost === true);
   const unavailable = disabled || submitting || request.state !== "pending";
   const submit = async (choice: "deny" | "once" | "always", noPassword = false) => {
     if (disabled || submitting) return;
@@ -719,6 +750,9 @@ function ApprovalCard({
         decision: choice,
         ...(choice === "deny"
           ? { denialMessage, ...(noPassword ? { denialReason: "no_saved_password" as const } : {}) }
+          : {}),
+        ...(choice !== "deny" && generated && destinationAccount
+          ? { generateAccount: destinationAccount }
           : {}),
         ...(choice === "always" ? { approvalScope } : {}),
         ...(choice === "always" && durationSeconds ? { durationSeconds } : {}),
@@ -755,6 +789,41 @@ function ApprovalCard({
         </div>
         <p className="text-sm">{request.reason}</p>
       </div>
+      {generated && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">{gt("Save to vault")}</p>
+          {request.generateAccount ? (
+            <p className="text-sm">{request.generateAccount}</p>
+          ) : (
+            <Select
+              value={destination ?? null}
+              onValueChange={(value) => setDestination(value ?? undefined)}
+              disabled={unavailable}
+            >
+              <SelectTrigger aria-label={gt("Destination vault")}>
+                <SelectValue placeholder={gt("Choose a vault")} />
+              </SelectTrigger>
+              <SelectPopup>
+                {(request.destinationAccounts ?? []).map((account) => (
+                  <SelectItem key={account} value={account}>
+                    {account}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          )}
+          {request.generateAccount && !destinationReady && (
+            <p role="alert" className="text-sm text-destructive">
+              {gt("Unlock the destination vault before approving.")}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            {gt(
+              "Creates a new login with a generated password. Access applies to this operation only.",
+            )}
+          </p>
+        </div>
+      )}
       {(request.accountFilter !== undefined || !!request.excludedAccounts?.length) && (
         <div className="space-y-2 rounded-lg border p-3 text-sm">
           <p className="font-medium">
@@ -842,8 +911,8 @@ function ApprovalCard({
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-sm font-medium">
-                {adding
-                  ? "New login"
+                {adding || generated
+                  ? gt("New login")
                   : request.field === "ssh"
                     ? "SSH key or login"
                     : isSshKey
@@ -973,55 +1042,64 @@ function ApprovalCard({
           </div>
           {!adding && (
             <>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  disabled={unavailable}
-                  onClick={() => setDurationSeconds(durationSeconds ? undefined : 3600)}
-                >
-                  {durationSeconds ? "Duration: 1 hour" : "Duration: unlimited"}
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={unavailable || !request.origin}
-                  onClick={() =>
-                    setApprovalScope(
-                      approvalScope === "thread"
-                        ? "project"
-                        : approvalScope === "project"
-                          ? "t3"
-                          : "thread",
-                    )
-                  }
-                >
-                  Scope: {approvalScope === "t3" ? "T3" : approvalScope}
-                </Button>
-                {selected?.hostMismatch && request.canSaveHost && (
+              {!generated && (
+                <div className="flex flex-wrap gap-2">
                   <Button
                     variant="outline"
                     disabled={unavailable}
-                    onClick={() => setSaveHost(!saveHost)}
+                    onClick={() => setDurationSeconds(durationSeconds ? undefined : 3600)}
                   >
-                    {saveHost ? "✓ Save domain to credential" : "Save domain to credential"}
+                    {durationSeconds ? "Duration: 1 hour" : "Duration: unlimited"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    disabled={unavailable || !request.origin}
+                    onClick={() =>
+                      setApprovalScope(
+                        approvalScope === "thread"
+                          ? "project"
+                          : approvalScope === "project"
+                            ? "t3"
+                            : "thread",
+                      )
+                    }
+                  >
+                    Scope: {approvalScope === "t3" ? "T3" : approvalScope}
+                  </Button>
+                  {selected?.hostMismatch && request.canSaveHost && (
+                    <Button
+                      variant="outline"
+                      disabled={unavailable}
+                      onClick={() => setSaveHost(!saveHost)}
+                    >
+                      {saveHost ? "✓ Save domain to credential" : "Save domain to credential"}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {!generated && (
+                <p className="text-xs text-muted-foreground">
+                  {selected?.hostMismatch
+                    ? `Always allow also saves ${request.site} to this credential in Bitwarden. Existing hosts are kept.`
+                    : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+                {!generated && (
+                  <Button
+                    variant="outline"
+                    disabled={unavailable || !selection || !canAlways}
+                    onClick={() => void submit("always")}
+                  >
+                    {durationSeconds
+                      ? "Allow for 1 hour"
+                      : `Allow for ${approvalScope === "t3" ? "T3" : `this ${approvalScope}`}`}
                   </Button>
                 )}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {selected?.hostMismatch
-                  ? `Always allow also saves ${request.site} to this credential in Bitwarden. Existing hosts are kept.`
-                  : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
-              </p>
-              <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
                 <Button
-                  variant="outline"
-                  disabled={unavailable || !selection || !canAlways}
-                  onClick={() => void submit("always")}
+                  disabled={unavailable || !selection || !destinationReady}
+                  onClick={() => void submit("once")}
                 >
-                  {durationSeconds
-                    ? "Allow for 1 hour"
-                    : `Allow for ${approvalScope === "t3" ? "T3" : `this ${approvalScope}`}`}
-                </Button>
-                <Button disabled={unavailable || !selection} onClick={() => void submit("once")}>
                   {submitting ? "Allowing…" : "Allow once"}
                 </Button>
               </div>
@@ -1044,7 +1122,7 @@ function ApprovalCard({
             />
           </details>
           <div className="flex flex-wrap gap-2">
-            {!["ssh", "sshKey"].includes(request.field) && (
+            {!generated && !["ssh", "sshKey"].includes(request.field) && (
               <Button
                 variant="outline"
                 disabled={disabled || submitting}

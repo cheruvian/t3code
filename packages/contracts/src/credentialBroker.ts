@@ -22,7 +22,7 @@ export const CredentialExecInput = Schema.Struct({
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
   ).annotate({
     description:
-      "Destination Bitwarden account label for a generated login, for example LSE. This is a vault account, not the website username. Required when multiple accounts are unlocked; a missing or locked destination fails without saving elsewhere.",
+      "Destination Bitwarden account label for a generated login, for example LSE. This is a vault account, not the website username. Omit to bind the sole unlocked vault or let the human choose a destination during approval. A bound destination never falls back to another vault.",
   }),
   generateUsername: Schema.optional(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
@@ -80,14 +80,35 @@ export const CredentialBrowserCommand = Schema.Union([
 ]);
 export type CredentialBrowserCommand = typeof CredentialBrowserCommand.Type;
 
-export const CredentialExecutionFailureCode = Schema.Literals([
-  "no_matching_login",
-  "no_matching_ssh_key",
-  "vault_search_failed",
-  "consumer_start_failed",
-  "consumer_exit_failed",
-  "supervisor_start_failed",
-  "credential_cleanup_failed",
+export const CredentialVaultFailureCode = Schema.Literals([
+  "vault_provider_unavailable",
+  "vault_destination_required",
+  "vault_destination_unavailable",
+  "vault_login_expired",
+  "vault_write_rejected",
+  "vault_write_timeout",
+  "vault_response_invalid",
+  "vault_write_unconfirmed",
+  "credential_prepare_failed",
+]);
+export const CredentialWriteOutcome = Schema.Literals([
+  "not_attempted",
+  "rejected",
+  "unknown",
+  "saved",
+]);
+export const CredentialExecutionFailureCode = Schema.Union([
+  CredentialVaultFailureCode,
+  Schema.Literals([
+    "no_matching_login",
+    "no_matching_ssh_key",
+    "vault_search_failed",
+    "consumer_start_failed",
+    "consumer_exit_failed",
+    "supervisor_start_failed",
+    "credential_cleanup_failed",
+    "credential_delivery_failed",
+  ]),
 ]);
 export const CredentialExecution = Schema.Struct({
   denialReason: Schema.optional(Schema.Literal("no_saved_password")),
@@ -98,6 +119,7 @@ export const CredentialExecution = Schema.Struct({
   exitCode: Schema.optional(Schema.NullOr(Schema.Number)),
   signal: Schema.optional(Schema.NullOr(Schema.String)),
   failureCode: Schema.optional(CredentialExecutionFailureCode),
+  writeOutcome: Schema.optional(CredentialWriteOutcome),
 });
 export type CredentialExecution = typeof CredentialExecution.Type;
 export const CredentialSearchDiagnostics = Schema.Struct({
@@ -111,6 +133,11 @@ export const CredentialSearchDiagnostics = Schema.Struct({
   durationMs: Schema.Number,
 });
 export const CredentialApproval = Schema.Struct({
+  generatedLogin: Schema.optional(Schema.Boolean),
+  generateAccount: Schema.optional(Schema.String),
+  destinationAccounts: Schema.optional(Schema.Array(Schema.String)),
+  failureCode: Schema.optional(CredentialExecutionFailureCode),
+  writeOutcome: Schema.optional(CredentialWriteOutcome),
   accountFilter: Schema.optional(Schema.String),
   excludedAccounts: Schema.optional(Schema.Array(Schema.String)),
   accountFiltersCleared: Schema.optional(Schema.Boolean),
@@ -225,6 +252,9 @@ export const CredentialBrokerAction = Schema.Union([
     durationSeconds: Schema.optional(Schema.Literal(3600)),
     saveHost: Schema.optional(Schema.Boolean),
     candidateId: Schema.optional(Schema.String),
+    generateAccount: Schema.optional(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+    ),
   }),
   Schema.Struct({ type: Schema.Literal("dismiss"), noticeId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("revoke"), grantId: Schema.String }),
@@ -246,16 +276,19 @@ export const CredentialBrokerAction = Schema.Union([
   Schema.Struct({ type: Schema.Literal("refresh") }),
 ]);
 export type CredentialBrokerAction = typeof CredentialBrokerAction.Type;
-export const CredentialBrokerFailureCode = Schema.Literals([
-  "vault_locked",
-  "vault_unlocking",
-  "unsupported_platform",
-  "browser_unavailable",
-  "invalid_request",
-  "consumer_unavailable",
-  "caller_cancelled",
-  "broker_unavailable",
-  "approval_client_unavailable",
+export const CredentialBrokerFailureCode = Schema.Union([
+  CredentialVaultFailureCode,
+  Schema.Literals([
+    "vault_locked",
+    "vault_unlocking",
+    "unsupported_platform",
+    "browser_unavailable",
+    "invalid_request",
+    "consumer_unavailable",
+    "caller_cancelled",
+    "broker_unavailable",
+    "approval_client_unavailable",
+  ]),
 ]);
 export class CredentialBrokerError extends Schema.TaggedError<CredentialBrokerError>()(
   "CredentialBrokerError",
@@ -263,6 +296,22 @@ export class CredentialBrokerError extends Schema.TaggedError<CredentialBrokerEr
 ) {
   override get message() {
     switch (this.code) {
+      case "vault_provider_unavailable":
+        return "Bitwarden CLI could not start. Check the vault executable and its permissions. No login was saved.";
+      case "vault_destination_required":
+        return "Choose a destination vault in Credential access. No login was saved.";
+      case "vault_destination_unavailable":
+        return "The destination vault is locked or unavailable. Unlock it in Credential access. No login was saved.";
+      case "vault_login_expired":
+        return "Bitwarden sign-in expired. Sign in to this vault again. The save was rejected.";
+      case "vault_write_rejected":
+        return "Bitwarden rejected the save. Check this vault's write permissions.";
+      case "vault_write_timeout":
+      case "vault_response_invalid":
+      case "vault_write_unconfirmed":
+        return "Bitwarden save outcome is uncertain. Find the existing login before creating another.";
+      case "credential_prepare_failed":
+        return "The login was saved, but credential access failed. Request the saved login instead of creating another.";
       case "vault_locked":
         return "Credential Broker vault_locked: open Credential access for this environment and unlock the vault privately in T3.";
       case "vault_unlocking":

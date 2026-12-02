@@ -132,6 +132,11 @@ export class T3CredentialBroker {
         ...snapshot.requests.filter((r) => r.kind === "exec" && terminal.has(r.state)).slice(0, 20),
       ].map((r) => ({
         requestId: r.request_id,
+        ...(r.generatedLogin ? { generatedLogin: true } : {}),
+        ...(r.generateAccount !== undefined ? { generateAccount: r.generateAccount } : {}),
+        ...(r.destinationAccounts ? { destinationAccounts: r.destinationAccounts } : {}),
+        ...(r.failure_code ? { failureCode: r.failure_code } : {}),
+        ...(r.writeOutcome ? { writeOutcome: r.writeOutcome } : {}),
         ...(r.account !== undefined ? { accountFilter: r.account } : {}),
         ...(r.excludeAccounts?.length ? { excludedAccounts: r.excludeAccounts } : {}),
         ...(r.account_filters_cleared ? { accountFiltersCleared: true } : {}),
@@ -536,6 +541,7 @@ export class T3CredentialBroker {
         input.decision === "always",
         undefined,
         {
+          generateAccount: input.generateAccount,
           approvalScope: input.approvalScope,
           durationSeconds: input.durationSeconds,
           saveHost: input.saveHost,
@@ -660,6 +666,7 @@ export class T3CredentialBroker {
           ...(r.exit_code !== undefined ? { exitCode: r.exit_code } : {}),
           ...(r.signal !== undefined ? { signal: r.signal } : {}),
           ...(r.failure_code ? { failureCode: r.failure_code } : {}),
+          ...(r.writeOutcome ? { writeOutcome: r.writeOutcome } : {}),
           ...(r.denialReason ? { denialReason: r.denialReason } : {}),
           ...(r.denialMessage ? { denialMessage: r.denialMessage } : {}),
         });

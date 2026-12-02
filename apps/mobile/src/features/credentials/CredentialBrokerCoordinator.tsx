@@ -1,4 +1,5 @@
 import {
+  credentialBrokerActionError,
   credentialDialogAttentionKey,
   reconcileCredentialDialog,
   type CredentialDialogPresentation,
@@ -119,7 +120,8 @@ function EnvironmentBroker({
       setPresentation((current) => ({ ...current, open: false }));
     setError(
       outcome._tag === "Failure"
-        ? "Could not complete the action. Check connection, permissions, and vault status."
+        ? (credentialBrokerActionError(outcome.cause) ??
+            gt("Could not reach Credential access. Check your connection and permissions."))
         : undefined,
     );
   };
@@ -145,14 +147,23 @@ function EnvironmentBroker({
     state?.requests.filter((r) => ["running", "preparing", "saving"].includes(r.state)) ?? [];
   const hasRequests = pending.length + active.length > 0;
   const locked = state?.status === "locked" || state?.status === "unlocking";
-  const attentionKey = pending.length
-    ? JSON.stringify(pending.map((request) => request.requestId).sort())
+  const attentionRequests =
+    state?.requests.filter(
+      (request) =>
+        !request.grantId &&
+        (["pending", "awaiting_unlock", "searching", "saving", "preparing", "running"].includes(
+          request.state,
+        ) ||
+          (request.state === "failed" && request.writeOutcome !== undefined)),
+    ) ?? [];
+  const attentionKey = attentionRequests.length
+    ? JSON.stringify(attentionRequests.map((request) => request.requestId).sort())
     : null;
   const nextPresentation = reconcileCredentialDialog(
     presentation,
     viewKey,
     attentionKey,
-    credentialDialogAttentionKey(pending, environmentId, viewedThread) !== null,
+    credentialDialogAttentionKey(attentionRequests, environmentId, viewedThread) !== null,
   );
   if (nextPresentation !== presentation) setPresentation(nextPresentation);
   const open = nextPresentation.open;
@@ -332,13 +343,20 @@ function EnvironmentBroker({
                 .map((request) => (
                   <Text
                     key={request.requestId}
+                    accessibilityRole={request.state === "failed" ? "alert" : undefined}
                     accessibilityLiveRegion="polite"
-                    className="text-foreground-muted"
+                    className={request.state === "failed" ? "text-danger" : "text-foreground-muted"}
                   >
                     {request.site} ·{" "}
                     {request.state === "expired"
                       ? "Request expired. Ask the agent for a new request to continue."
                       : (request.error ?? `Request ${request.state}.`)}
+                    {request.state === "failed" && request.generateAccount && (
+                      <Text>
+                        {"\n"}
+                        {gt("Save to vault")} · {request.generateAccount}
+                      </Text>
+                    )}
                   </Text>
                 ))}
             </>
@@ -610,6 +628,12 @@ function Approval({
 
   const [chosenId, setSelection] = useState<string | undefined>();
   const [adding, setAdding] = useState(false);
+  const [destination, setDestination] = useState<string>();
+  const generated = request.generatedLogin === true;
+  const destinationAccount = request.generateAccount ?? destination;
+  const destinationReady =
+    !generated ||
+    (!!destinationAccount && !!request.destinationAccounts?.includes(destinationAccount));
   const [approvalScope, setApprovalScope] = useState<"thread" | "project" | "t3">("thread");
   const [durationSeconds, setDurationSeconds] = useState<3600 | undefined>();
   const [saveHost, setSaveHost] = useState(false);
@@ -625,7 +649,8 @@ function Approval({
       ? request.candidates[0]!.id
       : undefined;
   const selected = request.candidates.find((c) => c.id === selection);
-  const canAlways = !!request.origin && (!selected?.hostMismatch || request.canSaveHost === true);
+  const canAlways =
+    !generated && !!request.origin && (!selected?.hostMismatch || request.canSaveHost === true);
   const unavailable = disabled || submitting || request.state !== "pending";
   const processing = ["preparing", "saving", "running"].includes(request.state);
   const submit = async (choice: "once" | "always" | "deny", noPassword = false) => {
@@ -638,6 +663,9 @@ function Approval({
         decision: choice,
         ...(choice === "deny"
           ? { denialMessage, ...(noPassword ? { denialReason: "no_saved_password" as const } : {}) }
+          : {}),
+        ...(choice !== "deny" && generated && destinationAccount
+          ? { generateAccount: destinationAccount }
           : {}),
         ...(choice === "always" ? { approvalScope } : {}),
         ...(choice === "always" && durationSeconds ? { durationSeconds } : {}),
@@ -676,6 +704,36 @@ function Approval({
         <Text className="text-foreground">{request.reason}</Text>
         <Text className="text-xs text-foreground-muted">{request.ttlSeconds}s per use</Text>
       </View>
+      {generated && (
+        <View className="gap-2">
+          <Text className="font-medium text-foreground">{gt("Save to vault")}</Text>
+          {request.generateAccount ? (
+            <Text className="text-foreground">{request.generateAccount}</Text>
+          ) : (
+            <View className="flex-row flex-wrap gap-2">
+              {(request.destinationAccounts ?? []).map((account) => (
+                <Button
+                  key={account}
+                  label={account}
+                  tone={destination === account ? "primary" : "secondary"}
+                  disabled={unavailable}
+                  onPress={() => setDestination(account)}
+                />
+              ))}
+            </View>
+          )}
+          {request.generateAccount && !destinationReady && (
+            <Text accessibilityRole="alert" className="text-danger">
+              {gt("Unlock the destination vault before approving.")}
+            </Text>
+          )}
+          <Text className="text-xs text-foreground-muted">
+            {gt(
+              "Creates a new login with a generated password. Access applies to this operation only.",
+            )}
+          </Text>
+        </View>
+      )}
       {(request.accountFilter !== undefined || !!request.excludedAccounts?.length) && (
         <View className="gap-2 rounded-xl border border-border p-3">
           <Text className="font-t3-medium text-foreground">
@@ -759,8 +817,8 @@ function Approval({
           <View className="gap-3">
             <View className="flex-row items-center justify-between gap-2">
               <Text className="font-t3-medium text-foreground">
-                {adding
-                  ? "New login"
+                {adding || generated
+                  ? gt("New login")
                   : request.field === "ssh"
                     ? "SSH key or login"
                     : request.field === "sshKey"
@@ -875,49 +933,57 @@ function Approval({
           </View>
           {!adding && (
             <>
-              <Text className="text-xs text-foreground-muted">
-                {selected?.hostMismatch
-                  ? `Always allow also saves ${request.site} to this credential in Bitwarden. Existing hosts are kept.`
-                  : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
-              </Text>
+              {!generated && (
+                <Text className="text-xs text-foreground-muted">
+                  {selected?.hostMismatch
+                    ? `Always allow also saves ${request.site} to this credential in Bitwarden. Existing hosts are kept.`
+                    : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
+                </Text>
+              )}
               <View className="flex-row flex-wrap justify-end gap-2">
-                <Button
-                  label={`Scope: ${approvalScope}`}
-                  onPress={() =>
-                    setApprovalScope(
-                      approvalScope === "thread"
-                        ? "project"
-                        : approvalScope === "project"
-                          ? "t3"
-                          : "thread",
-                    )
-                  }
-                />
-                <Button
-                  label={durationSeconds ? "Duration: 1 hour" : "Duration: unlimited"}
-                  onPress={() => setDurationSeconds(durationSeconds ? undefined : 3600)}
-                />
-                {selected?.hostMismatch && request.canSaveHost && (
-                  <Button
-                    label={saveHost ? "✓ Save domain to credential" : "Save domain to credential"}
-                    onPress={() => setSaveHost(!saveHost)}
-                  />
+                {!generated && (
+                  <>
+                    <Button
+                      label={`Scope: ${approvalScope}`}
+                      onPress={() =>
+                        setApprovalScope(
+                          approvalScope === "thread"
+                            ? "project"
+                            : approvalScope === "project"
+                              ? "t3"
+                              : "thread",
+                        )
+                      }
+                    />
+                    <Button
+                      label={durationSeconds ? "Duration: 1 hour" : "Duration: unlimited"}
+                      onPress={() => setDurationSeconds(durationSeconds ? undefined : 3600)}
+                    />
+                    {selected?.hostMismatch && request.canSaveHost && (
+                      <Button
+                        label={
+                          saveHost ? "✓ Save domain to credential" : "Save domain to credential"
+                        }
+                        onPress={() => setSaveHost(!saveHost)}
+                      />
+                    )}
+                    <Button
+                      label={
+                        durationSeconds
+                          ? "Allow for 1 hour"
+                          : `Allow for ${approvalScope === "t3" ? "T3" : `this ${approvalScope}`}`
+                      }
+                      tone="secondary"
+                      disabled={unavailable || !selection || !canAlways}
+                      onPress={() => void submit("always")}
+                    />
+                  </>
                 )}
-                <Button
-                  label={
-                    durationSeconds
-                      ? "Allow for 1 hour"
-                      : `Allow for ${approvalScope === "t3" ? "T3" : `this ${approvalScope}`}`
-                  }
-                  tone="secondary"
-                  disabled={unavailable || !selection || !canAlways}
-                  onPress={() => void submit("always")}
-                />
                 <Button
                   label="Allow once"
                   tone="primary"
                   loading={submitting}
-                  disabled={unavailable || !selection}
+                  disabled={unavailable || !selection || !destinationReady}
                   onPress={() => void submit("once")}
                 />
               </View>
@@ -944,7 +1010,7 @@ function Approval({
             />
           )}
           <View className="flex-row flex-wrap gap-2">
-            {!["ssh", "sshKey"].includes(request.field) && (
+            {!generated && !["ssh", "sshKey"].includes(request.field) && (
               <Button
                 label={gt("No password exists")}
                 disabled={disabled || submitting}

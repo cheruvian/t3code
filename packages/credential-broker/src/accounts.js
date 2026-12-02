@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { BrokerError } from "./common.js";
+import { BrokerError, vaultFailure } from "./common.js";
 
 export class AccountProvider {
   mode = "bitwarden";
@@ -75,10 +75,10 @@ export class AccountProvider {
   }
   async create(site, login) {
     if (!login.account && this.#providers.size !== 1)
-      throw new BrokerError("Choose an account before saving.");
+      throw vaultFailure("vault_destination_required");
     const account = login.account ?? this.accounts[0];
     const provider = this.#providers.get(account);
-    if (!provider) throw new BrokerError("Choose an unlocked account.");
+    if (!provider) throw vaultFailure("vault_destination_unavailable");
     return this.#candidate(account, await provider.create(site, login));
   }
   async close() {

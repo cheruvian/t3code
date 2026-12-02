@@ -134,7 +134,13 @@ test("Bitwarden save errors and invalid responses never expose provider output",
       (error) => {
         assert.equal(
           error.message,
-          "Could not confirm the saved login. Check Bitwarden before retrying.",
+          response instanceof Error
+            ? "Bitwarden save could not be confirmed. Find the existing login before creating another."
+            : "Bitwarden returned an invalid save response. The login may have been saved. Find the existing login before creating another.",
+        );
+        assert.equal(
+          error.code,
+          response instanceof Error ? "vault_write_unconfirmed" : "vault_response_invalid",
         );
         return true;
       },
@@ -508,4 +514,33 @@ test("Google identity mappings round-trip through Bitwarden without a Google pas
   } finally {
     await provider.close();
   }
+});
+
+test("provider save failures distinguish rejection, uncertain response and a CLI that never starts", async (t) => {
+  const directory = await mkdtemp("/tmp/cb-save-failure-");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const executable = join(directory, "fake-bw");
+  const provider = new BitwardenProvider({ executable, passwordPrompt: async () => "fixture" });
+  await writeFile(executable, "#!/bin/sh\nprintf fixture-session", { mode: 0o700 });
+  await provider.initialize();
+  for (const [stderr, code] of [
+    ["Permission denied private-output", "vault_write_rejected"],
+    ["Session expired private-output", "vault_login_expired"],
+    ["unrecognized private-output", "vault_write_unconfirmed"],
+  ]) {
+    await writeFile(executable, `#!/bin/sh\necho '${stderr}' >&2\nexit 1\n`);
+    await assert.rejects(
+      provider.create("example.com", { username: "fixture", password: "fixture" }),
+      (error) => {
+        assert.equal(error.code, code);
+        assert.ok(!String(error).includes("private-output"));
+        return true;
+      },
+    );
+  }
+  await rm(executable);
+  await assert.rejects(
+    provider.create("example.com", { username: "fixture", password: "fixture" }),
+    { code: "vault_provider_unavailable" },
+  );
 });
