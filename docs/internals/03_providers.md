@@ -92,6 +92,11 @@ unit tests for pure logic and failure paths a real provider cannot trigger on de
 
 Traps that have broken multiple adapters:
 
+- **Child instruction isolation.** A parent's prompt append or per-turn context is not a native
+  child's environment. Prefer native delegation only when the adapter supplies scoped T3 guidance
+  before the child's first prompt; otherwise route normal delegation through `delegate_task`.
+  Supply environment guidance independently of parent conversation history.
+
 - **Lazy config advertisement.** Providers often advertise options only after a session opens or a
   model runs. Wait for advertisement before applying settings, and skip unoffered stored options
   rather than failing.

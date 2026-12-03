@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import { t3CodeEnvironmentInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { globalInstructions } from "@t3tools/provider-core/server/globalInstructions";
 import { museModelCapabilities, resolveMuseReasoningEffort } from "./modelCatalog.ts";
@@ -359,6 +360,7 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
       let nativeSessionId: string | undefined;
       let thread: OrchestrationV2ProviderThread | undefined;
       let hasT3Mcp = false;
+      let environmentInstructions = "";
       let active: ActiveTurn | undefined;
       let lastProviderTurn: OrchestrationV2ProviderTurn | undefined;
       let latestSubscriptionUsage: MuseSubscriptionUsage | undefined;
@@ -2035,6 +2037,13 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 updatedAt: createdAt,
               };
           hasT3Mcp = mcpSession !== undefined;
+          environmentInstructions =
+            mcpSession === undefined
+              ? ""
+              : t3CodeEnvironmentInstructions({
+                  browser: mcpSession.browserToolsAvailable,
+                  device: mcpSession.capabilities?.has("device") === true,
+                });
           session = {
             ...session,
             model: result.session.modelId ?? args.modelSelection.model,
@@ -2212,14 +2221,20 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                 input: [
                   {
                     type: "text",
-                    text: buildRuntimeInstructions({
-                      agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
-                      harness: "Muse Code",
-                      model: session.model ?? undefined,
-                      reasoningEffort: effort,
-                      customInstructions: yield* globalInstructions(providerHost),
-                      runtimePolicy: turnInput.runtimePolicy,
-                    }),
+                    text: [
+                      buildRuntimeInstructions({
+                        agentFeedback: hasT3Mcp ? (turnInput.agentFeedback ?? "off") : "off",
+                        harness: "Muse Code",
+                        t3CodeProjectDir: providerHost.paths.t3CodeProjectDir,
+                        model: session.model ?? undefined,
+                        reasoningEffort: effort,
+                        customInstructions: yield* globalInstructions(providerHost),
+                        runtimePolicy: turnInput.runtimePolicy,
+                      }),
+                      environmentInstructions,
+                    ]
+                      .filter(Boolean)
+                      .join("\n\n"),
                   },
                   ...parts,
                 ],

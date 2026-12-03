@@ -4935,7 +4935,11 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           t3CodeProjectDir: host.paths.t3CodeProjectDir,
           customInstructions: yield* globalInstructions(host),
         }),
-        t3OrchestrationSystemPrompt(mcpAvailable, mcpSession?.capabilities?.has("device") === true),
+        t3OrchestrationSystemPrompt(
+          mcpAvailable,
+          mcpSession?.capabilities?.has("device") === true,
+          mcpSession?.browserToolsAvailable ?? false,
+        ),
         mcpAvailable
           ? "To wait for a background shell you started (tests, a build), call `t3_background_wait` with its shell ID before you end your turn. Do not mark work you leave running, or PRs."
           : undefined,

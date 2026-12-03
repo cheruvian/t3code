@@ -6,6 +6,7 @@ import {
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_RUNTIME_INSTRUCTIONS_ENV,
+  T3_PI_TOOL_INSTRUCTIONS_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
 import * as Effect from "effect/Effect";
@@ -34,6 +35,28 @@ const mcpSession = {
 };
 
 describe("pi T3 MCP injection", () => {
+  it.each([true, false])(
+    "scopes browser guidance and managed delegation to the current session with browser %s",
+    (browser) => {
+      const launch = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: { [T3_PI_TOOL_INSTRUCTIONS_ENV]: "Stale parent instructions" },
+        mcpSession: { ...mcpSession, browserToolsAvailable: browser },
+        extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      });
+      const instructions = launch.env[T3_PI_TOOL_INSTRUCTIONS_ENV] ?? "";
+      assert.equal(instructions.includes("first call `preview_status`"), browser);
+      assert.include(instructions, "Use `delegate_task` for subagents");
+      assert.notInclude(instructions, "Stale parent instructions");
+      const disconnected = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: launch.env,
+        mcpSession: undefined,
+        extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      });
+      assert.isUndefined(disconnected.env[T3_PI_TOOL_INSTRUCTIONS_ENV]);
+    },
+  );
   it("uses current runtime instructions without replacing configured prompt arguments", () => {
     const launch = buildPiRpcLaunch({
       launchArgs: ["--append-system-prompt", "User prompt"],

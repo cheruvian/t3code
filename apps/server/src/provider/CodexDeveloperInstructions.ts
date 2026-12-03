@@ -71,3 +71,19 @@ export function buildCodexAdditionalContext(
       : {}),
   };
 }
+
+/** Clean native children inherit config, not turn/start additionalContext. */
+export function buildCodexSubagentInstructions(
+  tools: T3CodeToolAvailability,
+  globalCustomInstructions?: string,
+  t3CodeProjectDir?: string,
+): string {
+  const context = buildCodexAdditionalContext(
+    { model: "auto", ...(t3CodeProjectDir === undefined ? {} : { t3CodeProjectDir }) },
+    tools,
+    globalCustomInstructions,
+  );
+  return Object.entries(context)
+    .map(([key, entry]) => `<${key}>${entry.value}</${key}>`)
+    .join("\n\n");
+}

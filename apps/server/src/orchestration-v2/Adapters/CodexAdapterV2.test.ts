@@ -3016,7 +3016,15 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         () => Effect.void,
         (method, params) =>
           Effect.sync(() => {
-            if (method === "thread/start") requests.push(params);
+            if (
+              method !== "thread/start" ||
+              !Predicate.isObject(params) ||
+              !Predicate.isObject(params.config)
+            )
+              return;
+            const { ["features.multi_agent_v2.subagent_usage_hint_text"]: _context, ...config } =
+              params.config;
+            requests.push({ ...params, config });
           }),
       );
       assert.deepEqual(requests, [

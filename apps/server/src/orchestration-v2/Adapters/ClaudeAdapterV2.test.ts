@@ -1185,6 +1185,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   const options = (input: {
     readonly mcp: boolean;
     readonly deviceToolsAvailable: boolean;
+    readonly browserToolsAvailable?: boolean;
     readonly agentFeedback?: "off" | "on-request" | "auto";
   }) =>
     ClaudeAdapterV2.makeClaudeQueryOptions({
@@ -1199,6 +1200,9 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
         ? { mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
         : {}),
       deviceToolsAvailable: input.deviceToolsAvailable,
+      browserToolsAvailable: input.browserToolsAvailable ?? true,
+      globalCustomInstructions: "Use the project conventions.",
+      t3CodeProjectDir: "/runtime/t3code",
       agentFeedback: input.agentFeedback ?? "off",
       environment: {},
     });
@@ -1226,7 +1230,7 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
     assert.isFalse(feedback(false, "auto"));
   });
 
-  it("gives native subagents the device block only in a session with device access", async () => {
+  it("gives native subagents scoped environment guidance without parent conversation", async () => {
     // Subagents start from their task prompt, not the parent's system prompt.
     const subagentContext = (input: Parameters<typeof options>[0]) =>
       Promise.all(
@@ -1247,27 +1251,33 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
           ),
         ),
       );
-    assert.deepEqual(await subagentContext({ mcp: true, deviceToolsAvailable: true }), [
-      {
-        hookSpecificOutput: {
-          hookEventName: "SubagentStart",
-          additionalContext: T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-        },
-      },
-    ]);
-    assert.deepEqual(await subagentContext({ mcp: true, deviceToolsAvailable: false }), []);
-    assert.deepEqual(await subagentContext({ mcp: false, deviceToolsAvailable: true }), []);
-    // A custom subagent can lack T3 tools even when this session has them.
-    assert.notInclude(
-      JSON.stringify(
-        await subagentContext({
-          mcp: true,
-          deviceToolsAvailable: true,
-          agentFeedback: "auto",
-        }),
-      ),
-      "t3_feedback",
-    );
+    for (const mcp of [true, false]) {
+      for (const browser of [true, false]) {
+        for (const device of [true, false]) {
+          const results = await subagentContext({
+            mcp,
+            browserToolsAvailable: browser,
+            deviceToolsAvailable: device,
+            agentFeedback: "auto",
+          });
+          const context = JSON.stringify(results);
+          assert.lengthOf(results, 1);
+          assert.include(context, "SubagentStart");
+          assert.include(context, "Use the project conventions.");
+          assert.include(context, "/runtime/t3code/.agents/skills/t3-cli-api/SKILL.md");
+          assert.equal(context.includes("first call `preview_status`"), mcp && browser);
+          assert.equal(context.includes("call `preview_open` before concluding"), mcp && browser);
+          assert.equal(
+            context.includes("preview calls on an open tab have failed twice"),
+            mcp && browser,
+          );
+          assert.equal(context.includes("## T3 Code devices"), mcp && device);
+          assert.equal(context.includes("orchestrator_capabilities"), mcp);
+          assert.notInclude(context, "t3_feedback");
+          assert.notInclude(context, "as claude-opus");
+        }
+      }
+    }
   });
 });
 

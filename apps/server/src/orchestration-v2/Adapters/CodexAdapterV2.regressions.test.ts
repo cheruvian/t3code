@@ -618,6 +618,49 @@ describe("CodexAdapterV2 runtime policy", () => {
 });
 
 describe("CodexAdapterV2 process spawning", () => {
+  it.each([
+    { browser: true, device: false },
+    { browser: false, device: false },
+    { browser: true, device: true },
+  ])(
+    "gives clean native children scoped environment guidance with browser $browser and device $device",
+    ({ browser, device }) => {
+      const params = CodexAdapterV2.codexThreadRuntimeParams({
+        threadId: ThreadId.make("clean-child-parent"),
+        mcpSession: {
+          environmentId: EnvironmentId.make("environment-clean-child"),
+          threadId: ThreadId.make("clean-child-parent"),
+          providerSessionId: "mcp-clean-child",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer test-token",
+          browserToolsAvailable: browser,
+          capabilities: new Set(device ? ["device"] : []),
+        },
+        globalCustomInstructions: "Use the project conventions.",
+        t3CodeProjectDir: "/runtime/t3code",
+      });
+      // Clean Codex children rebuild their context from config, without turn additionalContext.
+      const instructions = params.config["features.multi_agent_v2.subagent_usage_hint_text"];
+      assert.isString(instructions);
+      if (typeof instructions !== "string") assert.fail("Missing native child instructions");
+      assert.include(instructions, "<t3_code_orchestration_01>");
+      assert.include(instructions, "<t3_code_runtime>");
+      assert.include(instructions, "Use the project conventions.");
+      assert.include(instructions, "/runtime/t3code/.agents/skills/t3-cli-api/SKILL.md");
+      if (browser) {
+        assert.include(instructions, "first call `preview_status`");
+        assert.include(instructions, "call `preview_open` before concluding");
+        assert.include(instructions, "preview calls on an open tab have failed twice");
+      } else {
+        assert.notInclude(instructions, "<t3_code_tools_");
+      }
+      assert.notInclude(instructions, "Bearer test-token");
+      assert.equal(instructions.includes("## T3 Code devices"), device);
+      assert.notInclude(instructions, "as gpt-");
+    },
+  );
+
   it("injects cwd, model, and MCP authorization into thread-scoped params", () => {
     const threadId = ThreadId.make("thread-codex-mcp");
     const mcpSession = {
@@ -630,17 +673,21 @@ describe("CodexAdapterV2 process spawning", () => {
       browserToolsAvailable: true,
     };
 
+    const params = CodexAdapterV2.codexThreadRuntimeParams({
+      threadId,
+      mcpSession,
+      modelSelection: { model: "gpt-5.4" },
+      runtimePolicy: {
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: "/workspace/thread-codex-mcp",
+      },
+    });
+    const { ["features.multi_agent_v2.subagent_usage_hint_text"]: childInstructions, ...config } =
+      params.config;
+    assert.isString(childInstructions);
     assert.deepEqual(
-      CodexAdapterV2.codexThreadRuntimeParams({
-        threadId,
-        mcpSession,
-        modelSelection: { model: "gpt-5.4" },
-        runtimePolicy: {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: "/workspace/thread-codex-mcp",
-        },
-      }),
+      { ...params, config },
       {
         cwd: "/workspace/thread-codex-mcp",
         model: "gpt-5.4",

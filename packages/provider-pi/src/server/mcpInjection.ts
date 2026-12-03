@@ -1,3 +1,4 @@
+import { t3CodeEnvironmentInstructions } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -10,6 +11,7 @@ import {
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_RUNTIME_INSTRUCTIONS_ENV,
+  T3_PI_TOOL_INSTRUCTIONS_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
 } from "./mcpExtensionSource.ts";
 
@@ -298,6 +300,7 @@ export function buildPiRpcLaunch(input: {
   // These values belong to the current T3 session. Never let a Pi child reuse
   // credentials inherited from the server or a parent provider process.
   delete environment[T3_PI_RUNTIME_INSTRUCTIONS_ENV];
+  delete environment[T3_PI_TOOL_INSTRUCTIONS_ENV];
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];
   delete environment[T3_PI_MCP_EXTENSION_PATH_ENV];
@@ -320,6 +323,10 @@ export function buildPiRpcLaunch(input: {
         : {}),
       ...(hasT3Mcp && input.mcpSession !== undefined
         ? {
+            [T3_PI_TOOL_INSTRUCTIONS_ENV]: t3CodeEnvironmentInstructions({
+              browser: input.mcpSession.browserToolsAvailable,
+              device: input.mcpSession.capabilities?.has("device") === true,
+            }),
             [T3_MCP_URL_ENV]: input.mcpSession.endpoint,
             [T3_MCP_BEARER_ENV]: bearerTokenFromAuthorizationHeader(
               input.mcpSession.authorizationHeader,

@@ -441,6 +441,8 @@ describe("MuseAdapterV2", () => {
         });
         const turn = yield* fake.takeCall("turn/start");
         assert.match(JSON.stringify(turn.params.input), /t3_feedback/);
+        assert.include(JSON.stringify(turn.params.input), "first call `preview_status`");
+        assert.include(JSON.stringify(turn.params.input), "Use `delegate_task` for subagents");
       }
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );

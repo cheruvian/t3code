@@ -82,7 +82,25 @@ export function withCodexReplayChildMetadata(
   // Runtime identity and local instructions are host configuration, independently
   // asserted by adapter tests. Recordings without that field still exercise every
   // provider/tool parameter while allowing the current host context to be sent.
+  const childContextKey = "features.multi_agent_v2.subagent_usage_hint_text";
+  const recordsChildContext = transcript.entries.some(
+    (entry) =>
+      entry.type === "expect_outbound" &&
+      Predicate.isObject(entry.frame) &&
+      Predicate.isObject(entry.frame.params) &&
+      Predicate.isObject(entry.frame.params.config) &&
+      childContextKey in entry.frame.params.config,
+  );
   const replayParams = <T>(method: string, params: T): T => {
+    if (
+      !recordsChildContext &&
+      ["thread/start", "thread/resume", "thread/fork"].includes(method) &&
+      Predicate.isObject(params) &&
+      Predicate.isObject(params.config)
+    ) {
+      const { [childContextKey]: _childContext, ...config } = params.config;
+      return { ...params, config } as T;
+    }
     if (
       recordsRuntimeContext ||
       method !== "turn/start" ||

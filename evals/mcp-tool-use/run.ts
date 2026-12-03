@@ -51,7 +51,10 @@ import {
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
-import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
+import {
+  buildCodexAdditionalContext,
+  buildCodexSubagentInstructions,
+} from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import { withInlineContext } from "../../apps/server/src/orchestration-v2/ContextHandoffDelivery.ts";
@@ -824,6 +827,7 @@ const buildCodexBase = (
     readonly keepUserInstructions: boolean;
     readonly effort?: string | undefined;
     readonly subagent?: boolean;
+    readonly nativeSubagent?: boolean;
     readonly links?: boolean;
     readonly forge?: boolean;
     /** false: the thread has no agent device access, so T3's text leaves devices out. */
@@ -874,11 +878,25 @@ const buildCodexBase = (
     },
     { browser: options.browserAccess ?? true, device: options.deviceAccess ?? true },
   );
-  input.push(
-    ...Object.entries(context).map(([key, entry]) =>
-      message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
-    ),
-  );
+  if (options.nativeSubagent) {
+    input.push(
+      message(
+        forArm(
+          buildCodexSubagentInstructions({
+            browser: options.browserAccess ?? true,
+            device: options.deviceAccess ?? true,
+          }),
+          options.arm,
+        ),
+      ),
+    );
+  } else {
+    input.push(
+      ...Object.entries(context).map(([key, entry]) =>
+        message(`<${key}>${forArm(entry.value, options.arm)}</${key}>`),
+      ),
+    );
+  }
   const nativeTools = input
     .flatMap((item) =>
       item.type === "additional_tools" && Array.isArray(item.tools)
@@ -1223,7 +1241,7 @@ export const buildMessages = (sample: Sample) => {
   const native = role === "native-subagent";
   const notes = [
     native
-      ? "You are a subagent started by the parent agent's Agent tool. Your final message goes to the parent agent, not to the user."
+      ? "You are a native subagent started by the parent agent. Your final message goes to the parent agent, not to the user."
       : undefined,
     context,
   ];
@@ -3158,7 +3176,7 @@ export const summarize = (
   );
   const errorNote = `- Errored: ${errors.map(([id, failed]) => `${id} ×${failed.length}`).join(", ")}. These samples did not finish, even after retries, so pass rates leave them out; tokens they spent are counted.`;
   const nativeNote =
-    "- native-subagent cases are approximate: the harness gives subagents their own system prompt, which this runner does not rebuild. T3's append is left out and its SubagentStart hook context added after the task.";
+    "- native-subagent cases are approximate: the harness gives subagents their own system prompt, which this runner does not rebuild. Claude uses its SubagentStart hook context after the task; Codex uses its inherited child environment config without parent turn context.";
   const identityNote = `- The captured Claude Code identity line is replaced with "${NEUTRAL_IDENTITY}"`;
   const finished = rows.filter((row) => row.error === undefined).length;
   return [
@@ -3352,6 +3370,7 @@ const main = Effect.gen(function* () {
               keepUserInstructions,
               effort: flags.effort,
               subagent: role === "delegated-child",
+              nativeSubagent: role === "native-subagent",
               links,
               forge,
               deviceAccess,
@@ -3382,9 +3401,8 @@ const main = Effect.gen(function* () {
               : Effect.succeed(built);
           }),
         );
-  // Codex has no native subagents; its cases with that role run as top-level threads.
   const baseKey = ({ setup }: McpToolUseCase) =>
-    `${codex && setup.role === "native-subagent" ? "top" : setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
+    `${setup.role}:${setup.world?.deviceAgentAccess !== false}:${setup.world?.browserAgentAccess !== false}:${setup.linkedEnvironments === true}:${setup.forge !== false}:${setup.world?.agentFeedback ?? "off"}`;
   const base = yield* buildFor("top", true, true, false, true);
   const bases = new Map<string, Base>([["top:true:true:false:true:off", base]]);
   for (const testCase of selected) {

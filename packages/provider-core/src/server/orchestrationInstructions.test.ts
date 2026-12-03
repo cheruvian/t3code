@@ -50,19 +50,28 @@ describe("T3 device instructions", () => {
 
   it("reach OpenCode and Cursor only when the session holds device access", () => {
     assert.include(t3OrchestrationSystemPrompt(true, true), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
+    assert.include(t3OrchestrationSystemPrompt(true, false), "first call `preview_status`");
+    assert.include(
+      t3OrchestrationSystemPrompt(true, false),
+      "Use `delegate_task` for subagents, including when the child uses your provider and model, so each child receives T3 environment instructions.",
+    );
+    assert.notInclude(t3OrchestrationSystemPrompt(true, false, false), "## T3 Code browser");
     assert.notInclude(t3OrchestrationSystemPrompt(true, false), "## T3 Code devices");
     assert.isUndefined(t3OrchestrationSystemPrompt(false, true));
 
-    const firstRun = (hasDeviceTools: boolean) =>
+    const firstRun = (hasDeviceTools: boolean, hasBrowserTools = true) =>
       t3OrchestrationPrompt({
         prompt: "Check the login screen.",
         hasT3Mcp: true,
         hasDeviceTools,
+        hasBrowserTools,
         orchestrationDelivered: false,
         deviceInstructionsDelivered: false,
       });
     assert.include(firstRun(true), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(firstRun(false), "## T3 Code devices");
+    assert.include(firstRun(false), "first call `preview_status`");
+    assert.notInclude(firstRun(false, false), "## T3 Code browser");
 
     const laterRun = (deviceInstructionsDelivered: boolean) =>
       t3OrchestrationPrompt({
@@ -105,6 +114,13 @@ describe("T3 device instructions", () => {
       "Again.",
     );
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "## T3 Code devices");
+    const withoutBrowser = t3AcpPromptWithInstructions({
+      prompt: "Continue.",
+      state: { ...state, hasBrowserTools: false },
+      previousState: state,
+    });
+    assert.include(withoutBrowser, "Use `delegate_task` for subagents");
+    assert.notInclude(withoutBrowser, "## T3 Code browser");
     const withProxy = t3AcpPromptWithInstructions({
       prompt: "Render a chart.",
       state: { ...state, toolExposure: "deferred-proxy" },

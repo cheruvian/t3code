@@ -133,7 +133,10 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import { getCodexServiceTierOptionValue } from "../../codexModelOptions.ts";
 import { ServerConfig } from "../../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
-import { buildCodexAdditionalContext } from "../../provider/CodexDeveloperInstructions.ts";
+import {
+  buildCodexAdditionalContext,
+  buildCodexSubagentInstructions,
+} from "../../provider/CodexDeveloperInstructions.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -1785,6 +1788,8 @@ export function codexThreadRuntimeParams(input: {
   readonly modelSelection?: { readonly model: string };
   readonly runtimePolicy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
   readonly reasoningEffort?: string | undefined;
+  readonly globalCustomInstructions?: string;
+  readonly t3CodeProjectDir?: string;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1805,6 +1810,19 @@ export function codexThreadRuntimeParams(input: {
     ...(input.modelSelection === undefined ? {} : { model: input.modelSelection.model }),
     config: {
       ...CODEX_THREAD_CONFIG,
+      ...(mcpSession === undefined
+        ? {}
+        : {
+            // Codex renders this for clean children and custom roles without copying parent turns.
+            "features.multi_agent_v2.subagent_usage_hint_text": buildCodexSubagentInstructions(
+              {
+                browser: mcpSession.browserToolsAvailable ?? true,
+                device: mcpSession.capabilities?.has("device") ?? false,
+              },
+              input.globalCustomInstructions,
+              input.t3CodeProjectDir,
+            ),
+          }),
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),
@@ -8477,6 +8495,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               yield* resumeNativeThread(threadId, stdioMcpServers, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
+                  t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                  globalCustomInstructions: yield* (
+                    adapterOptions.globalCustomInstructions ?? Effect.succeed("")
+                  ),
                   threadId: turnInput.threadId,
                   mcpSession,
                   stdioMcpServers,
@@ -8746,11 +8768,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               Effect.all([
                 readMcpSession(providerThread.appThreadId),
                 readStdioMcpServers(undefined),
+                adapterOptions.globalCustomInstructions ?? Effect.succeed(""),
               ]).pipe(
-                Effect.flatMap(([mcpSession, stdioMcpServers]) =>
+                Effect.flatMap(([mcpSession, stdioMcpServers, globalCustomInstructions]) =>
                   resumeNativeThread(threadId, stdioMcpServers, {
                     excludeTurns: true,
                     ...codexThreadRuntimeParams({
+                      t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                      globalCustomInstructions,
                       threadId: providerThread.appThreadId,
                       mcpSession,
                       stdioMcpServers,
@@ -8928,12 +8953,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   mcpSessions.read(threadInput.threadId),
                   readStdioMcpServers(threadInput.runtimePolicy.cwd),
                   adapterOptions.models ?? Effect.succeed([]),
+                  adapterOptions.globalCustomInstructions ?? Effect.succeed(""),
                 ]),
               ),
-              Effect.flatMap(([mcpSession, stdioMcpServers, models]) =>
+              Effect.flatMap(([mcpSession, stdioMcpServers, models, globalCustomInstructions]) =>
                 client
                   .request("thread/start", {
                     ...codexThreadRuntimeParams({
+                      t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                      globalCustomInstructions,
                       threadId: threadInput.threadId,
                       mcpSession,
                       stdioMcpServers,
@@ -8985,6 +9013,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const resume = resumeNativeThread(nativeThreadId, stdioMcpServers, {
                 excludeTurns: true,
                 ...codexThreadRuntimeParams({
+                  t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                  globalCustomInstructions: yield* (
+                    adapterOptions.globalCustomInstructions ?? Effect.succeed("")
+                  ),
                   threadId: appThreadId,
                   mcpSession: yield* readMcpSession(appThreadId),
                   stdioMcpServers,
@@ -9143,6 +9175,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 const response = yield* client.request(
                   "thread/start",
                   codexThreadRuntimeParams({
+                    t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                    globalCustomInstructions: yield* (
+                      adapterOptions.globalCustomInstructions ?? Effect.succeed("")
+                    ),
                     threadId: turnInput.threadId,
                     mcpSession,
                     stdioMcpServers: yield* readStdioMcpServers(turnInput.runtimePolicy.cwd),
@@ -10153,6 +10189,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 yield* resumeNativeThread(threadId, stdioMcpServers, {
                   excludeTurns: true,
                   ...codexThreadRuntimeParams({
+                    t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                    globalCustomInstructions: yield* (
+                      adapterOptions.globalCustomInstructions ?? Effect.succeed("")
+                    ),
                     threadId: threadInput.providerThread.appThreadId,
                     mcpSession: yield* readMcpSession(threadInput.providerThread.appThreadId),
                     stdioMcpServers,
@@ -10206,6 +10246,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 excludeTurns: true,
                 ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
                 ...codexThreadRuntimeParams({
+                  t3CodeProjectDir: serverConfig.t3CodeProjectDir,
+                  globalCustomInstructions: yield* (
+                    adapterOptions.globalCustomInstructions ?? Effect.succeed("")
+                  ),
                   threadId: threadInput.targetThreadId,
                   mcpSession: yield* mcpSessions.read(threadInput.targetThreadId),
                   stdioMcpServers,
