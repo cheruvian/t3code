@@ -2,6 +2,7 @@ import { useParams } from "@tanstack/react-router";
 import {
   credentialBrokerActionError,
   credentialDialogAttentionKey,
+  newlyFailedCredentialRequests,
   reconcileCredentialDialog,
   type CredentialDialogPresentation,
 } from "@t3tools/client-runtime/state/credentialBroker";
@@ -40,6 +41,8 @@ import {
 import { Input } from "./ui/input";
 import { RadioGroup, Radio } from "./ui/radio-group";
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from "./ui/select";
+
+import { toastManager } from "./ui/toast";
 
 const CredentialAccessContext = createContext<{
   available: boolean;
@@ -198,6 +201,21 @@ function EnvironmentBroker({
       document.removeEventListener("visibilitychange", visible);
     };
   }, [state, canAct, environmentId, run, viewId]);
+  const previousRequests = useRef<CredentialBrokerState["requests"]>(undefined);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Notify about live broker failures once per request.
+  useEffect(() => {
+    if (!state) return;
+    const failed = newlyFailedCredentialRequests(previousRequests.current, state.requests);
+    previousRequests.current = state.requests;
+    for (const request of failed) {
+      toastManager.add({
+        type: "error",
+        timeout: 8000,
+        title: gt("The request failed."),
+        description: request.error ? `${request.site} · ${request.error}` : request.site,
+      });
+    }
+  }, [state, gt]);
   const pending =
     state?.requests.filter(
       (r) => !r.grantId && ["pending", "awaiting_unlock", "searching"].includes(r.state),
@@ -206,10 +224,9 @@ function EnvironmentBroker({
     state?.requests.filter(
       (request) =>
         !request.grantId &&
-        (["pending", "awaiting_unlock", "searching", "saving", "preparing", "running"].includes(
+        ["pending", "awaiting_unlock", "searching", "saving", "preparing", "running"].includes(
           request.state,
-        ) ||
-          (request.state === "failed" && request.writeOutcome !== undefined)),
+        ),
     ) ?? [];
   const attentionKey = attentionRequests.length
     ? JSON.stringify(attentionRequests.map((request) => request.requestId).sort())
@@ -364,49 +381,30 @@ function EnvironmentBroker({
                           act={act}
                         />
                       ))}
-                    {state?.status === "ready" &&
-                      !hasRequests &&
-                      !state.requests.some((request) => request.state === "failed") && (
-                        <p className="text-sm text-muted-foreground">
-                          Your vault is ready. New requests ask for permission here.
-                        </p>
-                      )}
+                    {state?.status === "ready" && !hasRequests && (
+                      <p className="text-sm text-muted-foreground">
+                        Your vault is ready. New requests ask for permission here.
+                      </p>
+                    )}
                     {state?.requests
                       .filter((request) =>
-                        [
-                          "expired",
-                          "failed",
-                          "denied",
-                          "completed",
-                          "released",
-                          "revoked",
-                        ].includes(request.state),
+                        ["expired", "denied", "completed", "released", "revoked"].includes(
+                          request.state,
+                        ),
                       )
                       .slice(0, 3)
                       .map((request) => (
                         <p
                           key={request.requestId}
-                          role={request.state === "failed" ? "alert" : "status"}
-                          className={
-                            request.state === "failed"
-                              ? "text-sm text-destructive"
-                              : "text-sm text-muted-foreground"
-                          }
+                          role="status"
+                          className="text-sm text-muted-foreground"
                         >
                           {request.site} ·{" "}
                           {request.state === "expired"
                             ? "Request expired. No further access is allowed. Ask the agent for a new request to continue."
-                            : request.state === "failed"
-                              ? (request.error ??
-                                "Request failed. Review the request before trying again.")
-                              : request.state === "completed"
-                                ? "Program finished. Check its result before continuing."
-                                : `Request ${request.state}.`}
-                          {request.state === "failed" && request.generateAccount && (
-                            <span className="block">
-                              {gt("Save to vault")} · {request.generateAccount}
-                            </span>
-                          )}
+                            : request.state === "completed"
+                              ? "Program finished. Check its result before continuing."
+                              : `Request ${request.state}.`}
                         </p>
                       ))}
                   </>
@@ -1264,6 +1262,7 @@ function AutomaticNotice({
       <p className="text-sm text-muted-foreground">
         {environmentLabel} · {notice.site} · {notice.command}
       </p>
+      {notice.reason && <p className="break-words text-sm">{notice.reason}</p>}
       <p className="text-xs text-muted-foreground">
         Notice available until {new Date(notice.expiresAt).toLocaleTimeString()}
       </p>

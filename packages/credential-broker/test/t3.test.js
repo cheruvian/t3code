@@ -612,11 +612,12 @@ test(
     const appearing = milestone(broker, (s) => s.notices.length > 0);
     const execution = broker.execute(
       { ...caller, toolCallId: "call:second" },
-      { ...input, label: "Different claim" },
+      { ...input, label: "Different claim", reason: "Check the current account balance" },
     );
     const state = await appearing;
     assert.equal(state.requests[0].state, "pending");
     const notice = state.notices[0];
+    assert.equal(notice.reason, "Check the current account balance");
     await assert.rejects(
       broker.action("other-human-session", {
         type: "seen",

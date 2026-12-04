@@ -1,4 +1,9 @@
-import { CredentialBrokerError, type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import {
+  CredentialBrokerError,
+  type CredentialBrokerState,
+  type EnvironmentId,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -36,6 +41,17 @@ export function createCredentialBrokerAtoms<R, E>(
       tag: WS_METHODS.credentialBrokerAction,
     }),
   };
+}
+
+export function newlyFailedCredentialRequests(
+  previous: CredentialBrokerState["requests"] | undefined,
+  current: CredentialBrokerState["requests"],
+) {
+  if (!previous) return [];
+  const pending = new Set(
+    previous.filter((request) => request.state !== "failed").map((request) => request.requestId),
+  );
+  return current.filter((request) => request.state === "failed" && pending.has(request.requestId));
 }
 
 export function credentialDialogAttentionKey(

@@ -178,6 +178,7 @@ export class T3CredentialBroker {
         grantId: n.grant_id,
         site: n.site,
         command: n.command,
+        reason: n.reason,
         expiresAt: n.expires_at,
         revoked: n.revoked === true,
       })),

@@ -4,6 +4,7 @@ import type { CredentialBrokerState } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../test/render";
+import { ToastProvider } from "./ui/toast";
 import { CredentialBrokerCoordinator, useCredentialAccess } from "./CredentialBrokerCoordinator";
 
 const mocks = vi.hoisted(() => ({
@@ -393,7 +394,7 @@ it("a locked request can report no saved password with a human reason", async ()
   });
 });
 
-it("requires a destination for generated logins and keeps save failures visible until dismissed", async () => {
+it("requires a destination for generated logins and toasts save failures once without reopening the dialog", async () => {
   const request: CredentialBrokerState["requests"][number] = {
     requestId: "generated-request",
     state: "pending",
@@ -421,7 +422,12 @@ it("requires a destination for generated logins and keeps save failures visible 
   mocks.run.mockResolvedValue({ _tag: "Success" });
   mocks.allowed = new Set(["environment"]);
   mocks.results = new Map([["environment", AsyncResult.success(state)]]);
-  await using screen = await render(<CredentialBrokerCoordinator />);
+  const broker = (key?: string) => (
+    <ToastProvider>
+      <CredentialBrokerCoordinator key={key} />
+    </ToastProvider>
+  );
+  await using screen = await render(broker());
   await expect
     .element(page.getByRole("button", { name: "Allow once", exact: true }))
     .toBeDisabled();
@@ -448,8 +454,10 @@ it("requires a destination for generated logins and keeps save failures visible 
     "environment",
     AsyncResult.success({ ...state, requests: [{ ...request, state: "saving" }] }),
   );
-  await screen.rerender(<CredentialBrokerCoordinator />);
-  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await screen.rerender(broker());
+  await expect
+    .element(page.getByRole("dialog", { name: /^Credential (request|access)$/ }))
+    .toBeVisible();
   mocks.results.set(
     "environment",
     AsyncResult.success({
@@ -464,11 +472,17 @@ it("requires a destination for generated logins and keeps save failures visible 
       ],
     }),
   );
-  await screen.rerender(<CredentialBrokerCoordinator />);
+  await screen.rerender(broker());
+  const failure = page.getByText("example.test · Bitwarden rejected the save. No login was saved.");
+  await expect.element(failure).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect.element(failure).not.toBeInTheDocument();
   await expect
-    .element(page.getByText("example.test · Bitwarden rejected the save. No login was saved."))
-    .toBeVisible();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
-  await screen.rerender(<CredentialBrokerCoordinator />);
-  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+    .element(page.getByRole("dialog", { name: /^Credential (request|access)$/ }))
+    .not.toBeInTheDocument();
+  await screen.rerender(broker("reopened"));
+  await expect
+    .element(page.getByRole("dialog", { name: /^Credential (request|access)$/ }))
+    .not.toBeInTheDocument();
+  await expect.element(failure).not.toBeInTheDocument();
 });

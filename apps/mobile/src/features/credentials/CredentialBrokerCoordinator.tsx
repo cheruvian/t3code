@@ -1,6 +1,7 @@
 import {
   credentialBrokerActionError,
   credentialDialogAttentionKey,
+  newlyFailedCredentialRequests,
   reconcileCredentialDialog,
   type CredentialDialogPresentation,
 } from "@t3tools/client-runtime/state/credentialBroker";
@@ -28,6 +29,7 @@ import {
 } from "react-native";
 import * as Crypto from "expo-crypto";
 import { AppText as Text } from "../../components/ui/AppText";
+import { Toast } from "../../components/ui/Toast";
 import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import { EnvironmentMachineSymbol } from "../../components/EnvironmentMachineSymbol";
@@ -139,6 +141,21 @@ function EnvironmentBroker({
     const subscription = AppState.addEventListener("change", publish);
     return () => subscription.remove();
   }, [state, canAct, environmentId, run, viewId]);
+  const previousRequests = useRef<CredentialBrokerState["requests"]>(undefined);
+  const [failure, setFailure] = useState<CredentialBrokerState["requests"][number]>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Present live broker failures as a transient native toast.
+  useEffect(() => {
+    if (!state) return;
+    const [request] = newlyFailedCredentialRequests(previousRequests.current, state.requests);
+    previousRequests.current = state.requests;
+    if (request) setFailure(request);
+  }, [state]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Clear the native toast when its display timer expires.
+  useEffect(() => {
+    if (!failure) return;
+    const timer = setTimeout(() => setFailure(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [failure]);
   const pending =
     state?.requests.filter(
       (r) => !r.grantId && ["pending", "awaiting_unlock", "searching"].includes(r.state),
@@ -151,10 +168,9 @@ function EnvironmentBroker({
     state?.requests.filter(
       (request) =>
         !request.grantId &&
-        (["pending", "awaiting_unlock", "searching", "saving", "preparing", "running"].includes(
+        ["pending", "awaiting_unlock", "searching", "saving", "preparing", "running"].includes(
           request.state,
-        ) ||
-          (request.state === "failed" && request.writeOutcome !== undefined)),
+        ),
     ) ?? [];
   const attentionKey = attentionRequests.length
     ? JSON.stringify(attentionRequests.map((request) => request.requestId).sort())
@@ -211,6 +227,14 @@ function EnvironmentBroker({
           setOpen(true);
         }}
       />
+      {failure && (
+        <Toast
+          tone="danger"
+          message={gt("The request failed.")}
+          description={failure.error ? `${failure.site} · ${failure.error}` : failure.site}
+          onDismiss={() => setFailure(undefined)}
+        />
+      )}
       <Modal
         visible={shown}
         animationType="none"
@@ -301,6 +325,7 @@ function EnvironmentBroker({
                   <Text className="text-foreground-muted">
                     {notice.site} · {notice.command}
                   </Text>
+                  {notice.reason && <Text>{notice.reason}</Text>}
                   <Text className="text-xs text-foreground-muted">
                     Notice available until {new Date(notice.expiresAt).toLocaleTimeString()}
                   </Text>
@@ -335,28 +360,19 @@ function EnvironmentBroker({
                 ))}
               {state?.requests
                 .filter((r) =>
-                  ["expired", "failed", "denied", "completed", "released", "revoked"].includes(
-                    r.state,
-                  ),
+                  ["expired", "denied", "completed", "released", "revoked"].includes(r.state),
                 )
                 .slice(0, 3)
                 .map((request) => (
                   <Text
                     key={request.requestId}
-                    accessibilityRole={request.state === "failed" ? "alert" : undefined}
                     accessibilityLiveRegion="polite"
-                    className={request.state === "failed" ? "text-danger" : "text-foreground-muted"}
+                    className="text-foreground-muted"
                   >
                     {request.site} ·{" "}
                     {request.state === "expired"
                       ? "Request expired. Ask the agent for a new request to continue."
                       : (request.error ?? `Request ${request.state}.`)}
-                    {request.state === "failed" && request.generateAccount && (
-                      <Text>
-                        {"\n"}
-                        {gt("Save to vault")} · {request.generateAccount}
-                      </Text>
-                    )}
                   </Text>
                 ))}
             </>

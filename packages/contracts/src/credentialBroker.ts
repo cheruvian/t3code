@@ -200,6 +200,7 @@ export const CredentialNotice = Schema.Struct({
   grantId: Schema.String,
   site: Schema.String,
   command: Schema.String,
+  reason: Schema.optional(Schema.String),
   expiresAt: Schema.Number,
   revoked: Schema.Boolean,
 });

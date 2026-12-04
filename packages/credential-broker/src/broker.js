@@ -344,6 +344,7 @@ export class Broker {
       request_id: request.request_id,
       site: request.site ?? "Direct vault item",
       label: request.label,
+      reason: request.reason,
       command: request.argv[0].split("/").at(-1),
       created_at: this.now(),
       expires_at: this.now() + 300_000,
