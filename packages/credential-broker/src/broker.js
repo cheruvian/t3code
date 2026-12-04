@@ -446,6 +446,7 @@ export class Broker {
     }
     if (request.writeOutcome) result.writeOutcome = request.writeOutcome;
     if (request.failure_code) result.failure_code = request.failure_code;
+    if (request.failureStage) result.failureStage = request.failureStage;
     if (error) result.error = error;
     return result;
   }
@@ -517,6 +518,7 @@ export class Broker {
     request.state = "saving";
     request.error = undefined;
     request.failure_code = undefined;
+    request.failureStage = undefined;
     request.writeOutcome = undefined;
     try {
       const candidate = await this.provider.create(request.site, login);
@@ -641,6 +643,7 @@ export class Broker {
       }
     }
     let file;
+    let failureStage = "approval_scope";
     try {
       if (always) {
         if (!this.notifier) throw new Error();
@@ -658,9 +661,11 @@ export class Broker {
         request.grant_id = grant.grant_id;
       }
       if (automaticGrant && !this.grants.get(automaticGrant.grant_id)) throw new Error();
+      failureStage = "vault_retrieval";
       let value = await this.provider.get(request.item_id, request.field, request.site, {
         allowHostMismatch,
       });
+      failureStage = "approval_scope";
       const grant = request.grant_id && this.grants.get(request.grant_id);
       if (
         request.grant_id &&
@@ -678,6 +683,7 @@ export class Broker {
       // Release/shutdown can cancel an in-flight provider call.
       await this.sweep();
       if (request.state !== "preparing" || this.#closing) return this.public(request);
+      failureStage = "credential_file";
       file = join(this.leaseDir, `lease-${request.request_id}.secret`);
       const fd = openSync(
         file,
@@ -692,6 +698,7 @@ export class Broker {
       }
       request.expires_at = this.now() + request.ttl_seconds * 1000;
       if (this.watchdog) {
+        failureStage = "expiry_watchdog";
         const timer = spawn(
           process.execPath,
           [
@@ -723,12 +730,14 @@ export class Broker {
         return this.public(request);
       }
       request.path = file;
+      failureStage = "consumer_setup";
       if (request.kind === "exec") await this.execute(request);
       else request.state = "active";
     } catch {
       if (file) await unlink(file).catch(() => {});
       if (request.state === "preparing") {
         request.state = "failed";
+        request.failureStage = failureStage;
         request.failure_code =
           request.writeOutcome === "saved"
             ? "credential_prepare_failed"

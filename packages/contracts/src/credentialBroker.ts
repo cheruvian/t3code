@@ -119,6 +119,15 @@ export const CredentialExecution = Schema.Struct({
   exitCode: Schema.optional(Schema.NullOr(Schema.Number)),
   signal: Schema.optional(Schema.NullOr(Schema.String)),
   failureCode: Schema.optional(CredentialExecutionFailureCode),
+  failureStage: Schema.optional(
+    Schema.Literals([
+      "approval_scope",
+      "vault_retrieval",
+      "credential_file",
+      "expiry_watchdog",
+      "consumer_setup",
+    ]),
+  ),
   writeOutcome: Schema.optional(CredentialWriteOutcome),
 });
 export type CredentialExecution = typeof CredentialExecution.Type;
@@ -137,6 +146,15 @@ export const CredentialApproval = Schema.Struct({
   generateAccount: Schema.optional(Schema.String),
   destinationAccounts: Schema.optional(Schema.Array(Schema.String)),
   failureCode: Schema.optional(CredentialExecutionFailureCode),
+  failureStage: Schema.optional(
+    Schema.Literals([
+      "approval_scope",
+      "vault_retrieval",
+      "credential_file",
+      "expiry_watchdog",
+      "consumer_setup",
+    ]),
+  ),
   writeOutcome: Schema.optional(CredentialWriteOutcome),
   accountFilter: Schema.optional(Schema.String),
   excludedAccounts: Schema.optional(Schema.Array(Schema.String)),
