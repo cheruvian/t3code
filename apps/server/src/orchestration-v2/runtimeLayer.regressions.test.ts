@@ -865,9 +865,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             Effect.provide(
               ProviderEventIngestor.layer.pipe(
                 Layer.provide(ThreadCommandExecutor.layer),
-                Layer.provide(NodeCrypto.layer),
                 Layer.provide(layerTestProviderInstanceRegistry),
                 Layer.provide(IdAllocator.layer),
+                Layer.provide(NodeCrypto.layer),
                 Layer.provide(
                   GitVcsDriver.layer.pipe(
                     Layer.provide(layerServerConfig),

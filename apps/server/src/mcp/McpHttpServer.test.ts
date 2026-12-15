@@ -83,7 +83,7 @@ import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 
 const layerTransportStores = Layer.mergeAll(
   Layer.mock(ProjectStore.ProjectStoreV2)({}),
-  Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+  Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
 );
 const layerTransportConfig = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-mcp-transport-",
@@ -96,6 +96,8 @@ const layerEnvironment = Layer.succeed(ServerEnvironment.ServerEnvironment, {
   getDescriptor: Effect.succeed(environmentDescriptor),
 });
 const layerSessionRegistry = McpSessionRegistry.layer.pipe(
+  Layer.provide(layerTransportStores),
+  Layer.provide(layerTransportConfig),
   Layer.provide(layerEnvironment),
   Layer.provide(NodeCrypto.layer),
 );
@@ -770,8 +772,6 @@ it.effect(
             }),
           ),
         ).pipe(
-          Layer.provide(layerTransportStores),
-          Layer.provide(layerTransportConfig),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.succeedContext(registryContext)),
         );
@@ -876,8 +876,6 @@ it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize f
           }),
         ),
       ).pipe(
-        Layer.provide(layerTransportStores),
-        Layer.provide(layerTransportConfig),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.succeedContext(registryContext)),
       );
@@ -1031,7 +1029,6 @@ it.effect("admits provider and OAuth client credentials and points only clients 
           }),
         ),
       ).pipe(
-        Layer.provide(layerTransportStores),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(
@@ -1286,7 +1283,6 @@ it.effect("gives outside clients an upload URL on the origin their request reach
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerAttachmentToolkit,
       ).pipe(
-        Layer.provide(layerTransportStores),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(layerSessionRegistry),
@@ -1397,8 +1393,6 @@ it.effect("offers agent feedback tools only while the setting is on, to every cl
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
-        Layer.provide(layerTransportStores),
-        Layer.provide(layerTransportConfig),
         Layer.provide(Layer.succeedContext(settingsContext)),
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
@@ -1530,8 +1524,6 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(
           McpHttpServer.layerPullRequestsToolkit,
         ).pipe(
-          Layer.provide(layerTransportStores),
-          Layer.provide(layerTransportConfig),
           Layer.provide(Layer.succeedContext(registryContext)),
           Layer.provide(Layer.succeedContext(supportContext)),
         );
@@ -1627,8 +1619,6 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
       const serverLayer = McpHttpServer.layerMcpTransport(
         McpHttpServer.layerPullRequestsToolkit,
       ).pipe(
-        Layer.provide(layerTransportStores),
-        Layer.provide(layerTransportConfig),
         Layer.provide(Layer.succeedContext(registryContext)),
         Layer.provide(Layer.succeedContext(supportContext)),
       );
@@ -1700,8 +1690,6 @@ it.effect(
             }),
           ),
         ).pipe(
-          Layer.provide(layerTransportStores),
-          Layer.provide(layerTransportConfig),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
           Layer.provide(layerSessionRegistry),
@@ -1906,8 +1894,6 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
           McpHttpServer.layerToolSearch,
         ),
       ).pipe(
-        Layer.provide(layerTransportStores),
-        Layer.provide(layerTransportConfig),
         Layer.provide(layerDevice),
         Layer.provide(layerLiveThreadShell),
         Layer.provide(makeLayerMcpSupport("t3-mcp-proxy-test-")),
