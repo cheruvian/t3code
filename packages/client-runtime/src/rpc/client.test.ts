@@ -292,6 +292,7 @@ describe("environment RPC", () => {
       ]);
     }),
   );
+
   it.effect("keeps durable subscriptions alive across a transport failure and new session", () =>
     Effect.gen(function* () {
       const subscriptions: string[] = [];

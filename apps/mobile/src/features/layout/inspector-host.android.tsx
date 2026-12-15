@@ -24,7 +24,7 @@ function PaneContent(props: {
       <RenderErrorBoundary
         resetKeys={props.resetKeys}
         renderFallback={(fallback) => (
-          <RenderFailureView {...fallback} title={gt("The inspector couldn't be displayed")} />
+          <RenderFailureView {...fallback} title={gt`The inspector couldn't be displayed`} />
         )}
       >
         <InspectorPaneRenderer pane={props.pane} active={props.active} />

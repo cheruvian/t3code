@@ -178,7 +178,7 @@ function EnvironmentBroker({
     if (response._tag === "Failure")
       setError(
         credentialBrokerActionError(response.cause) ??
-          gt("Could not reach Credential access. Check your connection and permissions."),
+          gt`Could not reach Credential access. Check your connection and permissions.`,
       );
     else {
       setError(undefined);
@@ -211,7 +211,7 @@ function EnvironmentBroker({
       toastManager.add({
         type: "error",
         timeout: 8000,
-        title: gt("The request failed."),
+        title: gt`The request failed.`,
         description: request.error ? `${request.site} · ${request.error}` : request.site,
       });
     }
@@ -269,7 +269,7 @@ function EnvironmentBroker({
               {locked
                 ? "Use your Bitwarden master password to unlock your saved credentials."
                 : hasRequests
-                  ? gt("Review this request before allowing access.")
+                  ? gt`Review this request before allowing access.`
                   : "Manage your vault and saved permissions."}
             </DialogDescription>
           </DialogHeader>
@@ -285,7 +285,7 @@ function EnvironmentBroker({
                   label: option.label,
                 }))}
               >
-                <SelectTrigger aria-label={gt("Credential access environment")}>
+                <SelectTrigger aria-label={gt`Credential access environment`}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectPopup>
@@ -294,7 +294,7 @@ function EnvironmentBroker({
                     return (
                       <SelectItem key={option.environmentId} value={option.environmentId}>
                         {option.label}
-                        {count > 0 ? ` · ${gt("{count} pending", { count })}` : ""}
+                        {count > 0 ? ` · ${gt`${{ count }} pending`}` : ""}
                       </SelectItem>
                     );
                   })}
@@ -335,7 +335,7 @@ function EnvironmentBroker({
                     {value === "requests"
                       ? "Requests"
                       : value === "accounts"
-                        ? gt("Vaults")
+                        ? gt`Vaults`
                         : "Saved approvals"}
                   </Button>
                 ))}
@@ -516,14 +516,14 @@ function VaultManager({
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" disabled={disabled} onClick={() => setSelected("add")}>
-          {gt("Add vault")}
+          {gt`Add vault`}
         </Button>
         <Button
           variant="ghost"
           disabled={disabled}
           onClick={() => void act({ type: "discoverProfiles" })}
         >
-          {gt("Find vaults")}
+          {gt`Find vaults`}
         </Button>
       </div>
       <ul className="space-y-2">
@@ -539,7 +539,7 @@ function VaultManager({
                 <span className="min-w-0 break-words text-sm font-medium">{profile.name}</span>
                 <div className="flex shrink-0 items-center gap-2">
                   {ready ? (
-                    <span className="text-xs text-muted-foreground">{gt("Unlocked")}</span>
+                    <span className="text-xs text-muted-foreground">{gt`Unlocked`}</span>
                   ) : (
                     <Button
                       size="sm"
@@ -548,10 +548,10 @@ function VaultManager({
                       onClick={() => setSelected(profile.directory)}
                     >
                       {profile.status === "queued"
-                        ? gt("Queued")
+                        ? gt`Queued`
                         : busy
-                          ? gt("Unlocking…")
-                          : gt("Unlock vault")}
+                          ? gt`Unlocking…`
+                          : gt`Unlock vault`}
                     </Button>
                   )}
                   {profile.saved && (
@@ -563,7 +563,7 @@ function VaultManager({
                         void act({ type: "forgetProfile", directory: profile.directory })
                       }
                     >
-                      {gt("Forget")}
+                      {gt`Forget`}
                     </Button>
                   )}
                 </div>
@@ -574,7 +574,7 @@ function VaultManager({
                 </p>
               )}
               <details className="text-xs text-muted-foreground">
-                <summary className="cursor-pointer">{gt("Vault settings")}</summary>
+                <summary className="cursor-pointer">{gt`Vault settings`}</summary>
                 <p className="mt-2 break-all">{profile.directory}</p>
               </details>
             </li>
@@ -598,9 +598,7 @@ function VaultManager({
         />
       )}
       <p className="text-xs text-muted-foreground">
-        {gt(
-          "Vaults unlock one at a time. You can enter another vault’s password while an unlock is running.",
-        )}
+        {gt`Vaults unlock one at a time. You can enter another vault’s password while an unlock is running.`}
       </p>
     </div>
   );
@@ -645,31 +643,31 @@ function VaultPasswordForm({
       }}
     >
       <h3 className="text-sm font-medium">
-        {entry ? gt("Unlock {vault}", { vault: entry.name }) : gt("Add vault")}
+        {entry ? gt`Unlock ${{ vault: entry.name }}` : gt`Add vault`}
       </h3>
       {!entry && (
         <>
           <label className="block space-y-1.5 text-sm">
-            <span>{gt("Vault name")}</span>
+            <span>{gt`Vault name`}</span>
             <Input ref={name} disabled={disabled} required maxLength={320} />
           </label>
           <label className="block space-y-1.5 text-sm">
-            <span>{gt("CLI profile directory (blank for default)")}</span>
+            <span>{gt`CLI profile directory (blank for default)`}</span>
             <Input ref={directory} disabled={disabled} />
           </label>
           <details className="text-sm text-muted-foreground">
-            <summary className="cursor-pointer">{gt("Bitwarden CLI location")}</summary>
+            <summary className="cursor-pointer">{gt`Bitwarden CLI location`}</summary>
             <Input
               ref={executable}
               defaultValue="bw"
-              aria-label={gt("Bitwarden CLI executable")}
+              aria-label={gt`Bitwarden CLI executable`}
               disabled={disabled}
             />
           </details>
         </>
       )}
       <label className="block space-y-1.5 text-sm">
-        <span>{gt("Bitwarden master password")}</span>
+        <span>{gt`Bitwarden master password`}</span>
         <Input
           ref={password}
           type="password"
@@ -681,10 +679,10 @@ function VaultPasswordForm({
       </label>
       <div className="flex gap-2">
         <Button type="submit" disabled={disabled}>
-          {entry ? gt("Unlock vault") : gt("Add and unlock")}
+          {entry ? gt`Unlock vault` : gt`Add and unlock`}
         </Button>
         <Button type="button" variant="ghost" disabled={disabled} onClick={cancel}>
-          {gt("Cancel")}
+          {gt`Cancel`}
         </Button>
       </div>
     </form>
@@ -789,7 +787,7 @@ function ApprovalCard({
       </div>
       {generated && (
         <div className="space-y-2">
-          <p className="text-sm font-medium">{gt("Save to vault")}</p>
+          <p className="text-sm font-medium">{gt`Save to vault`}</p>
           {request.generateAccount ? (
             <p className="text-sm">{request.generateAccount}</p>
           ) : (
@@ -798,8 +796,8 @@ function ApprovalCard({
               onValueChange={(value) => setDestination(value ?? undefined)}
               disabled={unavailable}
             >
-              <SelectTrigger aria-label={gt("Destination vault")}>
-                <SelectValue placeholder={gt("Choose a vault")} />
+              <SelectTrigger aria-label={gt`Destination vault`}>
+                <SelectValue placeholder={gt`Choose a vault`} />
               </SelectTrigger>
               <SelectPopup>
                 {(request.destinationAccounts ?? []).map((account) => (
@@ -812,47 +810,39 @@ function ApprovalCard({
           )}
           {request.generateAccount && !destinationReady && (
             <p role="alert" className="text-sm text-destructive">
-              {gt("Unlock the destination vault before approving.")}
+              {gt`Unlock the destination vault before approving.`}
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            {gt(
-              "Creates a new login with a generated password. Access applies to this operation only.",
-            )}
+            {gt`Creates a new login with a generated password. Access applies to this operation only.`}
           </p>
         </div>
       )}
       {(request.accountFilter !== undefined || !!request.excludedAccounts?.length) && (
         <div className="space-y-2 rounded-lg border p-3 text-sm">
           <p className="font-medium">
-            {request.accountFiltersCleared ? gt("Account filters cleared") : gt("Account filters")}
+            {request.accountFiltersCleared ? gt`Account filters cleared` : gt`Account filters`}
           </p>
           {!request.accountFiltersCleared && (
             <>
               {request.accountFilter !== undefined && (
                 <p className="break-all">
-                  {gt("Only account: {account}", { account: request.accountFilter })}
+                  {gt`Only account: ${{ account: request.accountFilter }}`}
                 </p>
               )}
               {!!request.excludedAccounts?.length && (
                 <p className="break-all">
-                  {gt("Excluded accounts: {accounts}", {
-                    accounts: request.excludedAccounts.join(", "),
-                  })}
+                  {gt`Excluded accounts: ${{ accounts: request.excludedAccounts.join(", ") }}`}
                 </p>
               )}
               <p className="text-xs text-muted-foreground">
-                {gt(
-                  "Filters match exact, case-sensitive usernames or credential IDs, even when searching Bitwarden.",
-                )}
+                {gt`Filters match exact, case-sensitive usernames or credential IDs, even when searching Bitwarden.`}
               </p>
             </>
           )}
           {request.accountFiltersCleared && (
             <p className="text-xs text-muted-foreground">
-              {gt(
-                "Choose a saved credential, then approve access. This change applies only to this request.",
-              )}
+              {gt`Choose a saved credential, then approve access. This change applies only to this request.`}
             </p>
           )}
           {request.canSearch && (
@@ -871,8 +861,8 @@ function ApprovalCard({
               }}
             >
               {request.accountFiltersCleared
-                ? gt("Restore account filters")
-                : gt("Clear account filters")}
+                ? gt`Restore account filters`
+                : gt`Clear account filters`}
             </Button>
           )}
         </div>
@@ -910,7 +900,7 @@ function ApprovalCard({
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-sm font-medium">
                 {adding || generated
-                  ? gt("New login")
+                  ? gt`New login`
                   : request.field === "ssh"
                     ? "SSH key or login"
                     : isSshKey
@@ -1108,15 +1098,15 @@ function ApprovalCard({
       {["pending", "searching", "awaiting_unlock"].includes(request.state) && (
         <div className="space-y-3 border-t pt-3">
           <details className="text-sm text-muted-foreground">
-            <summary className="cursor-pointer">{gt("Add a denial reason (optional)")}</summary>
+            <summary className="cursor-pointer">{gt`Add a denial reason (optional)`}</summary>
             <Input
               className="mt-2"
               value={denialMessage}
               onChange={(event) => setDenialMessage(event.target.value)}
               maxLength={500}
               disabled={disabled || submitting}
-              aria-label={gt("Denial reason")}
-              placeholder={gt("Sent to the agent. Do not include passwords.")}
+              aria-label={gt`Denial reason`}
+              placeholder={gt`Sent to the agent. Do not include passwords.`}
             />
           </details>
           <div className="flex flex-wrap gap-2">
@@ -1126,7 +1116,7 @@ function ApprovalCard({
                 disabled={disabled || submitting}
                 onClick={() => void submit("deny", true)}
               >
-                {gt("No password exists")}
+                {gt`No password exists`}
               </Button>
             )}
             <Button
@@ -1134,7 +1124,7 @@ function ApprovalCard({
               disabled={disabled || submitting}
               onClick={() => void submit("deny")}
             >
-              {gt("Deny")}
+              {gt`Deny`}
             </Button>
           </div>
         </div>

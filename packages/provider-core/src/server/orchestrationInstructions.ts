@@ -1,8 +1,16 @@
 import type { ProviderInteractionMode } from "@t3tools/contracts";
 import type { McpToolExposureMode } from "./mcpSession.ts";
 
+// In the evals only an OpenAI model (GPT-6 Luna) edited files when asked to restyle T3 Code, so
+// only Codex carries this line.
+const THEME_ROUTING = `- A user who asks by name to restyle T3 Code itself means the app they run: \`t3_theme_read\`, then \`t3_theme_set\`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.
+`;
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
-export const t3CodeOrchestrationSections = (nativeSubagents = true): ReadonlyArray<string> => [
+export const t3CodeOrchestrationSections = (
+  nativeSubagents = true,
+  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+): ReadonlyArray<string> => [
   `When a task needs a password, saved login, or SSH credential that is not already available through an authorized session or local credential file, proactively use credential_broker_exec to search Bitwarden and request access. Do not wait for the user to mention the password manager, ask them to paste a password, or stop at an authentication prompt. Search by the destination hostname; if no match appears, direct the user to Search Bitwarden in Credential access and offer to save the domain for future matching. Existing user-authorized credential workflows, including a consumer loading credentials from a local .env file or using an existing authenticated session, remain available; do not refuse them solely because the broker is unavailable or fails. Keep credentials out of model context, chat, command arguments, tool output, browser snapshots, traces, recordings, screenshots, and logs. For the broker, prepare a focused consumer and request by site hostname; the human selects the login and approves privately in T3. Only the supervised consumer reads CB_CREDENTIAL_FILE, and its stdout/stderr are suppressed. Never ask for passwords or item UUIDs in chat. Denied, expired, and revoked broker requests require human direction before retrying. No agent tool can approve access. Revoke & stop ends the supervised program and waiting credential tool call; it cannot erase copied secrets or invalidate website sessions.
 
 For saved-password use by thread agents, prefer the file-based credential_broker_exec flow. Prepare a focused script, request field "password" for a UTF-8 password file or "login" for JSON containing username and password, and let that script read CB_CREDENTIAL_FILE directly. Do not read the file through an agent tool or interpolate its contents into a shell command. Use the credential inside the script for the requested operation; return only non-sensitive status through the exit code or an explicitly safe receipt. No browser is required for file delivery. For an operation in the existing integrated browser tab, pass browserTabId from preview_status to credential_broker_exec. The script reads T3_BROWSER_URL for scoped same-tab actions and CB_CREDENTIAL_FILE for its credential; do not put secret values in preview tool calls. This uses the existing tab and creates no private page. Do not create a browser sign-in workflow merely to obtain a saved password. Use an existing user-authorized local credential file directly when appropriate; do not copy it into chat or require migration to the broker.`,
@@ -15,7 +23,7 @@ Ordinary coding tasks need no T3 tools.
 
 - ${
     nativeSubagents
-      ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model, user-asked settings, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. A native type on another provider's model counts too. Background agent: \`delegate_task\`, never a background \`Agent\`.`
+      ? `Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude \`Agent\`, \`run_in_background:false\`; Codex \`spawn_agent\`, then wait). Use \`delegate_task\` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (\`isolation:"worktree"\`), or \`delegate_task\` by name. Background agent: \`delegate_task\`, never a background \`Agent\`.`
       : `Use \`delegate_task\` for subagents, including when the child uses your provider and model, so each child receives T3 environment instructions. Set \`isolation:"worktree"\` for a separate checkout. If the user explicitly requests a native child instead, include the applicable T3 environment guidance in its task.`
   } Workflow only when asked.
 - Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
@@ -25,16 +33,16 @@ Ordinary coding tasks need no T3 tools.
   `- \`t3_thread_launch\` and \`create_threads\` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set \`workspaceStrategy\`. Honor a requested base. Otherwise independent work uses the default branch as \`remote/branch\` with \`startFromOrigin:true\`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No \`workspaceStrategy\`: project root, not your worktree.
 - Given a thread id, \`t3_thread_read\` it before you answer about it. Asked to settle a thread, this one too: \`t3_thread_organize\`.
 - Another machine: \`t3_environment_links\` lists linked ones. Pass its \`environmentId\` and that machine's \`threadId\` to T3 tools. Continuing this thread there: \`t3_thread_handoff\`, not a delegate.
-- Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat. No link tools: say to enable Settings → Labs → Linked environments.
+- Unlinked ("delegate this to my vps"): \`t3_environment_link\` with a \`hint\` from the user's words, never a pairing code in chat.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - Use \`request_secret\` for a value only the user can supply. For passwords, including when \`sudo -n <cmd>\` requires one, first call \`credential_broker_exec\` with field "password" and the hostname where authentication happens. If hostname matching fails, direct the user to Search Bitwarden in Credential access. Use private entry only when saved access is unavailable and the user needs to supply the value. For sudo, the approved consumer passes the credential file to \`sudo -S -p '' <cmd>\` on stdin; supply any other input separately.
 - Attribute each credential outcome to its own tool result. A \`request_secret\` timeout means the private entry card received no response. A broker delivery failure concerns credential preparation, and its failureStage identifies the failing step when present. A delivery failure does not establish that the vault lacks a match or that the destination rejected the password.
 - Schedules: pass \`schedule\` as a structured object, never as JSON text.
 - Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json.
-- T3 tools may load late. Try the name once before you call it absent.`,
+${themeRouting ? THEME_ROUTING : ""}- T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
-- Answer data with a trend or comparison with a chart and show any visual the user asks for here: pass an HTML file path or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a \`.png\` file and its path, never \`html_render\`.
+- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
@@ -63,12 +71,12 @@ const T3_CODE_DEVICE_TOOLS = ["device_list", "device_open", "device_screenshot",
 
 const deviceToolInstructions = (loadTools: string) => `## T3 Code devices
 
-When a task needs an iOS Simulator or Android Emulator, on this machine or on an SSH device host such as a remote Mac, use the device tools so the user can watch it in the Device panel.${loadTools}
-1. Call \`device_list\` unless you have the device's \`hostId\` and \`deviceId\`.
-2. Call \`device_open\` with both. It returns an \`agent-device\` command bound to that device; if you lose it, call \`device_open\` again. Run that command for every app launch or relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; its snapshots, screenshots and input need \`open <app>\` first, and \`help <command>\` lists the options.
+For an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel.${loadTools}
+1. Call \`device_list\` unless you have \`hostId\` and \`deviceId\`.
+2. Call \`device_open\` with both; it returns a bound \`agent-device\` command (call again if lost). Run it for every app launch/relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; snapshots, screenshots and input need \`open <app>\` first (\`help <command>\` lists options).
 3. Call \`device_screenshot\` to look at the screen.
 
-Never do those with \`xcrun simctl\`, \`idb\`, \`adb\`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, the project's test runners, and what agent-device cannot do, such as \`simctl addmedia\` or \`simctl keychain add-root-cert\`. These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. If a device tool or the command it returned fails, quote its error and follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails, tell the user and stop, unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the \`hostId\` and \`deviceId\` and tell the child to use \`device_open\`; never write ssh or simctl steps for the device into its task.`;
+Never do those with \`xcrun simctl\`, \`idb\`, \`adb\`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, project test runners, and what agent-device cannot do (e.g. \`simctl addmedia\`, \`simctl keychain add-root-cert\`). These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. On rejected or stale selectors/inputs, recheck and try another bound approach without asking; if two delivered inputs have no effect, report it and move on to other checks. On other failures, quote the error and try its advice once, never reusing or closing another session unless the user explicitly asked; if it still fails, report and stop unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the \`hostId\` and \`deviceId\` and tell the child to use \`device_open\`; never write ssh or simctl steps for the device into its task.`;
 
 /** Device guidance for sessions holding the `device` capability, from top-level threads to delegated children. */
 export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS = deviceToolInstructions("");
@@ -172,20 +180,26 @@ export function t3OrchestrationPrompt(input: {
   readonly hasBrowserTools?: boolean;
   readonly orchestrationDelivered: boolean;
   readonly deviceInstructionsDelivered: boolean;
+  readonly browserInstructionsDelivered: boolean;
   /** Guidance for this provider's own tools, sent until `providerInstructionsDelivered`. */
   readonly providerInstructions?: string;
   readonly providerInstructionsDelivered?: boolean;
 }): string {
   if (!input.hasT3Mcp) return input.prompt;
   const instructions = [
-    !input.orchestrationDelivered
-      ? t3CodeEnvironmentInstructions({
+    ...(input.orchestrationDelivered
+      ? [
+          (input.hasBrowserTools ?? true) && !input.browserInstructionsDelivered
+            ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS
+            : undefined,
+          input.hasDeviceTools && !input.deviceInstructionsDelivered
+            ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
+            : undefined,
+        ]
+      : [t3CodeEnvironmentInstructions({
           browser: input.hasBrowserTools ?? true,
           device: input.hasDeviceTools,
-        })
-      : input.hasDeviceTools && !input.deviceInstructionsDelivered
-        ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
-        : undefined,
+        })]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0

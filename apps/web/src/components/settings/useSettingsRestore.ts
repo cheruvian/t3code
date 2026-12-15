@@ -1,3 +1,5 @@
+import { DEFAULT_RESIZE_IMAGE_ATTACHMENTS, useResizeImageAttachments } from "../../hooks/useResizeImageAttachments";
+import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
@@ -32,6 +34,8 @@ export function useSettingsRestore(onRestored?: () => void) {
     themeHalves,
   } = useTheme();
   const settings = useScopedSettings();
+  const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
+  const [resizeImageAttachments, setResizeImageAttachments] = useResizeImageAttachments();
   const updateSettings = useUpdateScopedSettings();
 
   const isTextGenerationModelDirty = !Equal.equals(
@@ -41,6 +45,16 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
+    ...(hiddenNavigationEntries.length ? ["Sidebar navigation"] : []),
+    ...(resizeImageAttachments !== DEFAULT_RESIZE_IMAGE_ATTACHMENTS ? ["Resize image attachments"] : []),
+    ...(settings.htmlPreviewWidth !== DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth ? ["Html preview width"] : []),
+    ...(settings.usageLimitsShowUsed !== DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed ? ["Usage limits show used"] : []),
+    ...(settings.sideThreadOpenTarget !== DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget ? ["Side thread open target"] : []),
+    ...(settings.openThreadsAtLastUserMessage !== DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage ? ["Open threads at last user message"] : []),
+    ...(settings.confirmTerminalClose !== DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose ? ["Confirm terminal close"] : []),
+    ...(settings.sidebarRowLayout !== DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout ? ["Sidebar row layout"] : []),
+    ...(settings.fontSmoothing !== DEFAULT_UNIFIED_SETTINGS.fontSmoothing ? ["Font smoothing"] : []),
+
     ...(!Equal.equals(settings.language, DEFAULT_UNIFIED_SETTINGS.language) ? ["language"] : []),
     ...(!Equal.equals(settings.toolCallVisibility, DEFAULT_UNIFIED_SETTINGS.toolCallVisibility)
       ? ["toolCallVisibility"]
@@ -262,7 +276,17 @@ export function useSettingsRestore(onRestored?: () => void) {
       notifyThemeRestoreFailure();
       return;
     }
+    setHiddenNavigationEntries([]);
+    setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     updateSettings({
+      htmlPreviewWidth: DEFAULT_UNIFIED_SETTINGS.htmlPreviewWidth,
+      usageLimitsShowUsed: DEFAULT_UNIFIED_SETTINGS.usageLimitsShowUsed,
+      sideThreadOpenTarget: DEFAULT_UNIFIED_SETTINGS.sideThreadOpenTarget,
+      openThreadsAtLastUserMessage: DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage,
+      confirmTerminalClose: DEFAULT_UNIFIED_SETTINGS.confirmTerminalClose,
+      sidebarRowLayout: DEFAULT_UNIFIED_SETTINGS.sidebarRowLayout,
+      fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing,
+
       language: DEFAULT_UNIFIED_SETTINGS.language,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,

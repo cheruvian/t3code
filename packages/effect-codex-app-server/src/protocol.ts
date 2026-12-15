@@ -22,6 +22,7 @@ const isCodexAppServerError = Schema.is(CodexError.CodexAppServerError);
 const MAX_BUFFERED_RAW_MESSAGES = 32;
 // Bound JSONL lines before joining and parsing; the LF delimiter is excluded.
 const MAX_INCOMING_MESSAGE_BYTES = 128 * 1024 * 1024;
+export const MAX_CONSECUTIVE_STRAY_LINES = 100;
 const EXIT_STATUS_GRACE = "250 millis";
 
 export interface CodexAppServerProtocolLogEvent {
@@ -179,6 +180,7 @@ export const makeCodexAppServerPatchedProtocol = Effect.fn("makeCodexAppServerPa
     const maxIncomingMessageBytes = options.maxIncomingMessageBytes ?? MAX_INCOMING_MESSAGE_BYTES;
     const remainder: Array<string> = [];
     let remainderBytes = 0;
+    let consecutiveStrayLines = 0;
     const terminationHandled = yield* Ref.make(false);
     const terminationComplete = yield* Deferred.make<void>();
     const terminationFailure = yield* Ref.make(Option.none<CodexError.CodexAppServerError>());
@@ -419,12 +421,35 @@ export const makeCodexAppServerPatchedProtocol = Effect.fn("makeCodexAppServerPa
         Effect.asVoid,
       );
 
+    // The transport is shared by every thread; a stray stdout line (a wrapper's
+    // warning, say) costs only that line. A stdout that is only noise still ends it.
+    const skipStrayLine = (error: CodexError.CodexAppServerProtocolParseError) => {
+      consecutiveStrayLines += 1;
+      if (consecutiveStrayLines > MAX_CONSECUTIVE_STRAY_LINES) return Effect.fail(error);
+      return Effect.logWarning("Skipped a Codex App Server stdout line that is not JSON-RPC").pipe(
+        Effect.annotateLogs({
+          operation: error.operation,
+          ...(error.payloadKind === undefined ? {} : { payloadKind: error.payloadKind }),
+          ...(error.presentFields === undefined ? {} : { presentFields: error.presentFields }),
+        }),
+      );
+    };
+
     const routeMessage = Effect.fnUntraced(function* (message: unknown) {
       if (Option.isSome(yield* Ref.get(terminationFailure))) return;
+      if (
+        !isIncomingRequest(message) &&
+        !isIncomingNotification(message) &&
+        !isIncomingResponse(message)
+      ) {
+        return yield* skipStrayLine(
+          CodexError.CodexAppServerProtocolParseError.fromUnroutableMessage(message),
+        );
+      }
+      consecutiveStrayLines = 0;
       if (isIncomingRequest(message)) return yield* handleRequest(message);
       if (isIncomingNotification(message)) return yield* handleNotification(message);
-      if (isIncomingResponse(message)) return yield* handleResponse(message);
-      return yield* CodexError.CodexAppServerProtocolParseError.fromUnroutableMessage(message);
+      return yield* handleResponse(message);
     });
 
     const handleLine = (line: string): Effect.Effect<void, CodexError.CodexAppServerError> => {
@@ -460,7 +485,10 @@ export const makeCodexAppServerPatchedProtocol = Effect.fn("makeCodexAppServerPa
             },
           }),
         ),
-        Effect.flatMap(routeMessage),
+        Effect.matchEffect({
+          onFailure: skipStrayLine,
+          onSuccess: routeMessage,
+        }),
       );
     };
 

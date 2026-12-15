@@ -32,6 +32,7 @@ import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
 import {
   AuthOrchestrationOperateScope,
+  type ComposerContextRecord,
   DEFAULT_MODEL,
   type EnvironmentId,
   type ModelSelection,
@@ -46,6 +47,7 @@ import {
 import {
   isTransportConnectionErrorMessage,
   wasBootstrapThreadDeleted,
+  wasLaunchThreadIdTaken,
 } from "@t3tools/client-runtime/errors";
 import {
   declinePendingApprovals,
@@ -78,7 +80,13 @@ import { type ChatMessage, DEFAULT_INTERACTION_MODE } from "../../types";
 import { recordPromptSent } from "../GitHubStarPrompt";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
+import {
+  COMPOSER_CONTEXT_CLIPBOARD_MIME,
+  encodeComposerContextFragment,
+} from "@t3tools/shared/composerContextClipboard";
 import { newMessageId, newThreadId } from "~/lib/utils";
+import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -104,7 +112,9 @@ import {
   formatInlineContextReference,
 } from "../../lib/composerContextReferences";
 import {
+  asKnownContextRecord,
   buildMessageContext,
+  copyableAttachmentContextRecord,
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
@@ -140,9 +150,12 @@ import {
   holdComposerSend,
   watchComposerSendEdits,
 } from "./preparingComposerImages";
-import { fileAttachmentCapabilityBlockReason } from "./composerAttachmentFiles";
+import {
+  environmentFileAttachmentBytes,
+  fileAttachmentCapabilityBlockReason,
+} from "./composerAttachmentFiles";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { readEnvironmentScope } from "../../state/session";
+import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
@@ -166,6 +179,7 @@ import type { ComposerThreadTarget } from "../../composerDraftStore";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import type { SessionPhase } from "../../types";
 import type { DraftSessionState } from "../../composerDraftStore";
+import { draftSendGroup } from "../../lib/draftThreadGroup";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjectEnvironments";
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
@@ -190,10 +204,13 @@ function liveAttachmentCapabilities(
     supportsAttachmentUploads,
     fileBlockReason: fileAttachmentCapabilityBlockReason({
       files,
+      environmentId,
       attachmentUploadsCapabilityKnown: config !== null,
       supportsAttachmentUploads,
-      maxFileAttachmentBytes:
-        config?.environment.capabilities.fileAttachments?.maxUploadBytes ?? null,
+      maxFileAttachmentBytes: environmentFileAttachmentBytes(
+        config,
+        readPreparedConnection(environmentId),
+      ),
     }),
   };
 }
@@ -219,6 +236,7 @@ type TimelineFollow = ReturnType<typeof useTimelineFollow>;
 
 interface ComposerSendInput {
   readonly resourceActionRunning: boolean;
+  readonly workspaceMissing?: boolean;
   readonly environmentId: EnvironmentId;
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
@@ -516,6 +534,9 @@ export function useComposerSend(input: ComposerSendInput) {
     if (
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
       !activeThread ||
+      // Saving a queued edit is fine; steering or restarting with it starts a turn.
+      (input.workspaceMissing &&
+        (!queuedRunEdit.isEditing || dispatchMode === "steer" || dispatchMode === "restart")) ||
       isRevertingCheckpoint ||
       !clientSettingsHydrated ||
       threadDetailLoading ||
@@ -616,16 +637,10 @@ export function useComposerSend(input: ComposerSendInput) {
           description:
             owner === null
               ? m(
-                  msg(
-                    "This machine's agent can't read \"{title}\". Remove it, or switch back to its machine to send.",
-                    { title: strandedThread.title },
-                  ),
+                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to its machine to send.`,
                 )
               : m(
-                  msg(
-                    "This machine's agent can't read \"{title}\". Remove it, or switch back to {owner} to send.",
-                    { title: strandedThread.title, owner },
-                  ),
+                  msg`This machine's agent can't read "${{ title: strandedThread.title }}". Remove it, or switch back to ${{ owner }} to send.`,
                 ),
         }),
       );
@@ -1017,27 +1032,31 @@ export function useComposerSend(input: ComposerSendInput) {
       environmentContexts: composerEnvironmentContextsSnapshot,
       messageText: messageTextForSend,
     } = sendSnapshot;
-    // Until Git status loads the folder counts as a repository, which would refuse a plain
-    // folder's worktree send for want of a base branch, so ask once before deciding.
-    let projectIsGitRepo = knownIsGitRepo ?? true;
+    let projectIsGitRepo = knownIsGitRepo;
     if (
       knownIsGitRepo === undefined &&
+      readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+        .worktreeLaunchWithoutBaseRef !== true &&
       sendEnvMode === "worktree" &&
       !activeThreadBranch &&
       !activeThread.worktreePath &&
       !activeProjectIsScratch
     ) {
+      // Older environments require a base ref in every worktree launch.
+      projectIsGitRepo = true;
       const draftBeforeStatus = useComposerDraftStore
         .getState()
         .getComposerDraft(composerDraftTarget);
       sendInFlightRef.current = true;
       const status = await refreshLocalStatus({
         environmentId,
-        input: { cwd: activeProject.workspaceRoot },
+        input: { cwd: activeProject.workspaceRoot, omitResult: false },
       }).finally(() => {
         sendInFlightRef.current = false;
       });
-      if (status._tag === "Success" && !status.value.isRepo) projectIsGitRepo = false;
+      if (status._tag === "Success" && !("omitted" in status.value) && !status.value.isRepo) {
+        projectIsGitRepo = false;
+      }
       if (
         composerDraftContentChanged(
           draftBeforeStatus,
@@ -1051,6 +1070,7 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
+    const plainProjectBaseBranch = readWorktreeBaseBranch(activeProject);
     const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
@@ -1067,7 +1087,7 @@ export function useComposerSend(input: ComposerSendInput) {
       worktreePath: activeThread.worktreePath,
       activeThreadBranch,
       projectIsGitRepo,
-      plainProjectBaseBranch: readWorktreeBaseBranch(activeProject),
+      plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
       resumeCompactionTokens,
       keepFullHistory,
@@ -1082,10 +1102,11 @@ export function useComposerSend(input: ComposerSendInput) {
       );
       return;
     }
+    const prepareWorktree = baseBranchForWorktree !== null;
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send.
-    if (baseBranchForWorktree || multipleModelSelections !== null) {
+    if (prepareWorktree || multipleModelSelections !== null) {
       const draftBeforeApproval = useComposerDraftStore
         .getState()
         .getComposerDraft(composerDraftTarget);
@@ -1566,15 +1587,15 @@ export function useComposerSend(input: ComposerSendInput) {
     } else if (isCurrentRouteThread()) {
       beginLocalDispatch({
         providerInstanceId: ctxSelectedModelSelection.instanceId,
-        preparingWorktree: multipleModelSelections !== null || Boolean(baseBranchForWorktree),
+        preparingWorktree: multipleModelSelections !== null || prepareWorktree,
         submissionIntent:
           submissionIntent === "background" && !isLocalDraftThread
             ? "foreground"
             : submissionIntent,
       });
       beginWorktreeSetup(
-        multipleModelSelections === null && baseBranchForWorktree
-          ? { environmentId: activeThread.environmentId, threadId: threadIdForSend }
+        multipleModelSelections === null && prepareWorktree
+          ? { environmentId, threadId: threadIdForSend }
           : null,
       );
     }
@@ -1696,6 +1717,12 @@ export function useComposerSend(input: ComposerSendInput) {
       failure = turnAttachmentsResult;
     }
 
+    // Snapshot the next thread now; starting a turn can move this thread in the list.
+    const advanceToNextThread =
+      submissionIntent === "next" && !isLocalDraftThread
+        ? (planAdvanceToNextThread(scopeThreadRef(environmentId, threadIdForSend)) ??
+          handleNewThreadInActiveProject)
+        : null;
     if (failure === null && compactBeforeSend) {
       const compactResult = await startThreadTurn({
         environmentId,
@@ -1722,8 +1749,9 @@ export function useComposerSend(input: ComposerSendInput) {
     let turnStartAttempted = false;
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
+      const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
-        isLocalDraftThread || baseBranchForWorktree
+        isLocalDraftThread || prepareWorktree
           ? {
               ...(isLocalDraftThread
                 ? {
@@ -1736,14 +1764,22 @@ export function useComposerSend(input: ComposerSendInput) {
                       branch: activeThreadBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
+                      ...(sendGroup ? { group: sendGroup } : {}),
                     },
                   }
-                : {}),
-              ...(baseBranchForWorktree
+                : {
+                    existingThread: {
+                      projectId: activeProject.id,
+                      title: activeThread.title,
+                    },
+                  }),
+              ...(prepareWorktree
                 ? {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,
-                      baseBranch: baseBranchForWorktree,
+                      ...(baseBranchForWorktree === undefined
+                        ? plainProjectBaseBranch && { plainProjectBaseBranch }
+                        : { baseBranch: baseBranchForWorktree }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
@@ -1764,6 +1800,10 @@ export function useComposerSend(input: ComposerSendInput) {
           )
         : null;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
+      const finishProjectCheck =
+        baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
+          ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
+          : undefined;
       turnStartAttempted = true;
       const start = () =>
         startThreadTurn({
@@ -1796,7 +1836,7 @@ export function useComposerSend(input: ComposerSendInput) {
             createdAt: messageCreatedAt,
           },
         });
-      const startPromise = isLocalDraftThread
+      const launch = isLocalDraftThread
         ? withOptimisticThreadCreation(
             {
               threadRef: scopeThreadRef(environmentId, threadIdForSend),
@@ -1808,6 +1848,7 @@ export function useComposerSend(input: ComposerSendInput) {
             start,
           )
         : start();
+      const startPromise = finishProjectCheck ? launch.finally(finishProjectCheck) : launch;
       if (backgroundThreadRef) {
         try {
           backgroundDraftOpened = Boolean(
@@ -1874,7 +1915,7 @@ export function useComposerSend(input: ComposerSendInput) {
               title: m(msg("Started in background")),
               timeout: 5_000,
               actionProps: {
-                children: m(msg("Open", { $context: "verb, opens the background thread" })),
+                children: m(msg({ context: "verb, opens the background thread" })`Open`),
                 onClick: () => {
                   void navigate({
                     to: "/$environmentId/$threadId",
@@ -1884,11 +1925,9 @@ export function useComposerSend(input: ComposerSendInput) {
               },
             });
           }
-        } else if (
-          submissionIntent === "background" &&
-          currentRouteThreadKeyRef.current === routeThreadKey
-        ) {
-          handleNewThreadInActiveProject();
+        } else if (currentRouteThreadKeyRef.current === routeThreadKey) {
+          if (submissionIntent === "background") handleNewThreadInActiveProject();
+          else advanceToNextThread?.();
         }
         void recordPromptSent(environmentId);
       }
@@ -1896,10 +1935,11 @@ export function useComposerSend(input: ComposerSendInput) {
 
     if (failure !== null) {
       if (isLocalDraftThread && draftId && draftThread) {
+        const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
           draftId,
           draftThread,
-          wasBootstrapThreadDeleted(squashAtomCommandFailure(failure))
+          wasBootstrapThreadDeleted(failureError) || wasLaunchThreadIdTaken(failureError)
             ? newThreadId()
             : threadIdForSend,
         );
@@ -1918,8 +1958,56 @@ export function useComposerSend(input: ComposerSendInput) {
         )
       ) {
         // A draft typed meanwhile keeps the composer, so the failed text stays reachable here.
-        const failedText = sendSnapshot.draftText;
-        const hasText = failedText.trim().length > 0;
+        const hasText = sendSnapshot.draftText.trim().length > 0;
+        // Its attachments copy as context records, so pasting the message brings them back.
+        const inlineContextIds = new Set(collectInlineContextIds(sendSnapshot.draftText));
+        const failedRecords: ComposerContextRecord[] = [];
+        const screenshotContextIds = new Set<string>();
+        for (const candidate of outgoingMessageContext?.records ?? []) {
+          const record = asKnownContextRecord(candidate);
+          if (record?.kind === "image" || record?.kind === "file") continue;
+          if (!inlineContextIds.has(candidate.contextId)) continue;
+          failedRecords.push(candidate);
+          if (record?.kind === "preview-annotation" && record.screenshotContextId) {
+            screenshotContextIds.add(record.screenshotContextId);
+          }
+        }
+        const failedFiles = new Map<string, File>();
+        const standaloneReferences: string[] = [];
+        for (const attachment of composerAttachmentsSnapshot) {
+          const record = copyableAttachmentContextRecord(
+            attachment,
+            readAttachmentUpload(attachment.id),
+          );
+          if (!record) continue;
+          failedRecords.push(record);
+          if (attachment.file) failedFiles.set(record.attachmentId, attachment.file);
+          if (
+            !inlineContextIds.has(record.contextId) &&
+            !screenshotContextIds.has(record.contextId)
+          ) {
+            standaloneReferences.push(
+              formatInlineContextReference({
+                kind: record.kind,
+                contextId: record.contextId,
+                label: record.label,
+              }),
+            );
+          }
+        }
+        // Attachments sent beside the text get a chip, so the copy carries every one of them.
+        const failedText =
+          standaloneReferences.length === 0
+            ? sendSnapshot.draftText
+            : `${sendSnapshot.draftText}\n${standaloneReferences.join(" ")}`;
+        const failedFragment =
+          failedRecords.length === 0
+            ? null
+            : encodeComposerContextFragment({
+                version: 1,
+                source: { environmentId, threadId: threadIdForSend },
+                records: failedRecords,
+              });
         // An image-only message has nothing to copy, but its failure still needs a notice.
         toastManager.add(
           stackedThreadToast({
@@ -1938,13 +2026,34 @@ export function useComposerSend(input: ComposerSendInput) {
                   actionProps: {
                     children: m(msg("Copy message")),
                     onClick: () => {
-                      void writeTextToClipboard(failedText, {
-                        target: "failed message",
-                        unavailableMessage: msg(
-                          "Clipboard API is unavailable while copying failed message.",
-                        ),
-                        failureMessage: msg("Failed to copy failed message to the clipboard."),
-                      }).catch(() => undefined);
+                      if (failedFragment) {
+                        rememberCopiedComposerAttachments(environmentId, failedFiles);
+                      }
+                      // Text alone would paste chips with no attachment behind them.
+                      void writeTextToClipboard(
+                        failedText,
+                        {
+                          target: "failed message",
+                          unavailableMessage: msg(
+                            "Clipboard API is unavailable while copying failed message.",
+                          ),
+                          failureMessage: msg("Failed to copy failed message to the clipboard."),
+                        },
+                        failedFragment
+                          ? { [COMPOSER_CONTEXT_CLIPBOARD_MIME]: failedFragment }
+                          : undefined,
+                        { requireHtml: failedFragment !== null },
+                      ).catch((error: unknown) => {
+                        toastManager.add(
+                          stackedThreadToast({
+                            type: "error",
+                            title:
+                              error instanceof Error
+                                ? error.message
+                                : m(msg("Failed to copy failed message to the clipboard.")),
+                          }),
+                        );
+                      });
                     },
                   },
                 }

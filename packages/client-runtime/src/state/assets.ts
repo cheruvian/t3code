@@ -28,6 +28,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request, getInitialServerConfig, EnvironmentRpcUnavailableError } from "../rpc/client.ts";
@@ -93,6 +94,7 @@ export type AssetUrlState =
       /** Pixel size from the image header, when the server could read one. */
       readonly imageDimensions?: AssetImageDimensions;
       readonly fileRevision?: string;
+      readonly mcpAppDocumentProof?: string;
     };
 
 /** Shown in place of a host file the session lacks `filesystem:read` for. */
@@ -147,6 +149,9 @@ export function assetUrlStateFromResult(
       ? { imageDimensions: result.value.imageDimensions }
       : {}),
     ...(result.value.fileRevision !== undefined ? { fileRevision: result.value.fileRevision } : {}),
+    ...(result.value.mcpAppDocumentProof !== undefined
+      ? { mcpAppDocumentProof: result.value.mcpAppDocumentProof }
+      : {}),
   };
 }
 
@@ -157,14 +162,59 @@ class AssetUrlRead extends Request.Class<
   | Effect.Error<ReturnType<typeof getInitialServerConfig>>,
   EnvironmentSupervisor.EnvironmentSupervisor
 > {}
+
+type ResolvedAssetUrl = Extract<AssetUrlState, { readonly _tag: "Success" }>;
+
+export interface ShownAssetUrl {
+  readonly key: string;
+  readonly state: ResolvedAssetUrl;
+}
+
+/**
+ * Whether the host answered that it will not serve the asset. A failure while the environment
+ * is not connected, or while the query runs again, says nothing about the file.
+ */
+export function isAssetUrlRefused(
+  state: AssetUrlState,
+  connectionPhase: EnvironmentConnectionPhase | undefined,
+  waiting: boolean,
+): boolean {
+  return (
+    state._tag === "Failure" &&
+    (state.reason === "missing-file-access" || (connectionPhase === "connected" && !waiting))
+  );
+}
+
+/**
+ * The URL an image keeps showing. A dropped connection clears the route and fails the query, so
+ * only an answer from the host replaces or removes it: the image on screen is already loaded.
+ */
+export function retainShownAssetUrl(
+  shown: ShownAssetUrl | null,
+  key: string,
+  state: { readonly _tag: "Loading" | "Failure" } | ResolvedAssetUrl,
+  refused: boolean,
+): ShownAssetUrl | null {
+  const kept = shown?.key === key ? shown : null;
+  if (state._tag === "Success") {
+    return kept !== null &&
+      kept.state.url === state.url &&
+      kept.state.expiresAt === state.expiresAt &&
+      kept.state.fileRevision === state.fileRevision &&
+      kept.state.imageDimensions === state.imageDimensions
+      ? kept
+      : { key, state };
+  }
+  return refused ? null : kept;
+}
+
 type AssetUrlTarget = {
   readonly environmentId: EnvironmentId;
   readonly input: { readonly resource: AssetResource };
 };
 
-const decodeRevisionedAssetUrlKey = Schema.decodeUnknownSync(
-  Schema.Tuple([EnvironmentId, AssetResource, Schema.NullOr(Schema.String)]),
-);
+const parseRevisionedAssetUrlKey = (key: string) =>
+  JSON.parse(key) as readonly [EnvironmentId, AssetResource, string | null];
 
 const isSettled = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
   !AsyncResult.isInitial(result) && !result.waiting;
@@ -216,7 +266,7 @@ export function makeRevisionedAssetUrlFamily(
     Map<string, AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>>
   >();
   const family = Atom.family((key: string) => {
-    const [environmentId, resource, revision] = decodeRevisionedAssetUrlKey(JSON.parse(key));
+    const [environmentId, resource, revision] = parseRevisionedAssetUrlKey(key);
     const resourceKey = JSON.stringify([environmentId, resource]);
     const query = createUrl({ environmentId, input: { resource } });
     return Atom.transform(
@@ -414,7 +464,11 @@ export function createAssetEnvironmentAtoms<R, E>(
       input.resource._tag === "media-file" ? localMediaEnvironment : undefined,
   });
   const createUrlsFamily = Atom.family((key: string) => {
-    const [environmentId, resources] = parseAssetCollectionKey(key);
+    // The atom family constructs typed keys, including paths the host may reject.
+    const [environmentId, resources] = JSON.parse(key) as readonly [
+      EnvironmentId,
+      ReadonlyArray<AssetResource>,
+    ];
     return Atom.make((get) =>
       resources.map((resource) =>
         get(

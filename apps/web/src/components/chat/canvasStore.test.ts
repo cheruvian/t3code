@@ -2,17 +2,20 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createChatCanvasStore,
-  selectCanvasMeasurements,
   resolveChatCanvasModel,
   type ChatCanvasMeasurements,
 } from "./canvasStore";
-import type { ChatCanvasPreview } from "./chatCanvasLayout";
 
 const threadRef = {
   environmentId: EnvironmentId.make("environment-1"),
   threadId: ThreadId.make("thread-1"),
 };
 const otherThreadRef = { ...threadRef, threadId: ThreadId.make("thread-2") };
+const preview = {
+  key: "browser:one",
+  width: 320,
+  source: { width: 1600, height: 1000 },
+};
 const measurements = (width: number, height = 900): ChatCanvasMeasurements => ({
   width,
   height,
@@ -20,16 +23,11 @@ const measurements = (width: number, height = 900): ChatCanvasMeasurements => ({
   maxChatWidth: 768,
   maxHtmlPreviewWidth: 768,
   minChatWidth: 640,
+  detailsCardWidth: 280,
   composerHeight: 180,
   timelineGutter: 0,
   findBar: null,
 });
-const preview: ChatCanvasPreview = {
-  key: "browser:one",
-  width: 320,
-  position: null,
-  source: { width: 1600, height: 1000 },
-};
 
 describe("chat canvas model", () => {
   it("shows the details card inline only where the canvas fits it beside the chat", () => {
@@ -44,6 +42,30 @@ describe("chat canvas model", () => {
     expect(resolve(1400)).toBe("inline");
     expect(resolve(900)).toBe("popover");
     expect(resolve(1400, 900)).toBe("popover");
+  });
+
+  it("gives a closed card the presentation it opens in beside a dragged preview", () => {
+    const resolve = (detailsCardInlineOpen: boolean, fullContentHeight: number | null = 400) =>
+      resolveChatCanvasModel({
+        measurements: measurements(1100, 300),
+        detailsCardMeasurement:
+          fullContentHeight === null ? null : { threadRef, width: 280, fullContentHeight },
+        threadRef,
+        preview: {
+          key: "browser:one",
+          width: 320,
+          position: { x: 12, y: 150 },
+          source: { width: 1600, height: 1000 },
+        },
+        detailsCardInlineOpen,
+      });
+    const closed = resolve(false);
+    expect(resolve(true).detailsCardMode).toBe("popover");
+    expect(closed.detailsCardMode).toBe("popover");
+    // A card that has never measured is assumed to fill its column until it does.
+    expect(resolve(false, null).detailsCardMode).toBe("popover");
+    // A closed card still leaves the chat lane and the preview where they were.
+    expect(closed.layout).toEqual(resolve(false, 0).layout);
   });
 
   it("keeps the left card inline when the preview fits beside its full height", () => {
@@ -87,19 +109,5 @@ describe("chat canvas model", () => {
     store.getState().setMeasurements({ ...measurements(1400), narrowestWidth: 900 }, false);
     expect(store.getState().measurements.narrowestWidth).toBe(900);
     expect(store.getState()).not.toBe(measured);
-  });
-
-  it("lays out with the width last measured for the right panel's state", () => {
-    const store = createChatCanvasStore();
-    store.getState().setMeasurements(measurements(1400), false);
-    expect(selectCanvasMeasurements(store.getState(), true).width).toBe(1400);
-    store.getState().setMeasurements(measurements(860), true);
-    store.getState().setMeasurements(measurements(1400), false);
-    const closed = store.getState();
-    expect(selectCanvasMeasurements(closed, true).width).toBe(860);
-    store.getState().setMeasurements(measurements(860), true);
-    expect(selectCanvasMeasurements(store.getState(), true)).toBe(
-      selectCanvasMeasurements(closed, true),
-    );
   });
 });

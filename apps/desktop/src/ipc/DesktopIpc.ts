@@ -75,11 +75,13 @@ export type DesktopIpcError = typeof DesktopIpcError.Type;
 
 export interface DesktopIpcMethod<E, R> {
   readonly channel: string;
+  readonly trace?: boolean;
   readonly handler: (raw: unknown, event?: DesktopIpcInvokeEvent) => Effect.Effect<unknown, E, R>;
 }
 
 export interface DesktopSyncIpcMethod<E, R> {
   readonly channel: string;
+  readonly trace?: boolean;
   readonly handler: () => Effect.Effect<unknown, E, R>;
 }
 
@@ -104,6 +106,7 @@ export const make = (
     handle: Effect.fn("desktop.ipc.registerInvoke")(function* <E, R>({
       channel,
       handler,
+      trace = true,
     }: DesktopIpcMethod<E, R>) {
       yield* Effect.annotateCurrentSpan({ channel });
       const context = yield* Effect.context<R>();
@@ -113,17 +116,18 @@ export const make = (
         Effect.try({
           try: () => {
             ipcMain.removeHandler(channel);
-            ipcMain.handle(channel, (event, raw) =>
-              runPromise(
-                Effect.gen(function* () {
-                  yield* Effect.annotateCurrentSpan({ channel });
-                  if (!(yield* isTrustedSender(event))) {
-                    return yield* new DesktopIpcUntrustedSenderError({ channel });
-                  }
-                  return yield* handler(raw, event);
-                }).pipe(Effect.annotateLogs({ channel }), Effect.withSpan("desktop.ipc.invoke")),
-              ),
-            );
+            ipcMain.handle(channel, (event, raw) => {
+              const invocation = Effect.gen(function* () {
+                if (trace) yield* Effect.annotateCurrentSpan({ channel });
+                if (!(yield* isTrustedSender(event))) {
+                  return yield* new DesktopIpcUntrustedSenderError({ channel });
+                }
+                return yield* handler(raw, event);
+              }).pipe(Effect.annotateLogs({ channel }));
+              return runPromise(
+                trace ? Effect.withSpan(invocation, "desktop.ipc.invoke") : invocation,
+              );
+            });
           },
           catch: (cause) =>
             new DesktopIpcRegistrationError({ handlerKind: "invoke", channel, cause }),
@@ -139,6 +143,7 @@ export const make = (
 
     handleSync: Effect.fn("desktop.ipc.registerSync")(function* <E, R>({
       channel,
+      trace = true,
       handler,
     }: DesktopSyncIpcMethod<E, R>) {
       yield* Effect.annotateCurrentSpan({ channel });
@@ -152,7 +157,6 @@ export const make = (
             ipcMain.on(channel, (event) => {
               event.returnValue = runSync(
                 Effect.gen(function* () {
-                  yield* Effect.annotateCurrentSpan({ channel });
                   // Throwing here would surface as an uncaught main-process exception.
                   if (!(yield* isTrustedSender(event))) {
                     yield* Effect.logWarning("Rejected sync IPC from an untrusted sender.");
@@ -161,7 +165,9 @@ export const make = (
                   return yield* handler();
                 }).pipe(
                   Effect.annotateLogs({ channel }),
-                  Effect.withSpan("desktop.ipc.invokeSync"),
+                  trace
+                    ? Effect.withSpan("desktop.ipc.invokeSync", { attributes: { channel } })
+                    : Effect.withTracerEnabled(false),
                 ),
               );
             });
@@ -215,6 +221,7 @@ export interface DesktopIpcMethodRegistration<
   ResultEncodingServices = never,
 > {
   readonly channel: string;
+  readonly trace?: boolean;
   readonly payload: Schema.Codec<
     Payload,
     EncodedPayload,
@@ -260,15 +267,20 @@ export const makeIpcMethod = <
 > => {
   const decode = Schema.decodeUnknownEffect(method.payload);
   const encode = Schema.encodeUnknownEffect(method.result);
+  const trace = method.trace ?? true;
 
   return {
     channel: method.channel,
-    handler: (raw, event) =>
-      decode(raw).pipe(
+    trace,
+    handler: (raw, event) => {
+      const encoded = decode(raw).pipe(
         Effect.flatMap((input) => method.handler(input, event)),
         Effect.flatMap(encode),
-        Effect.withSpan("desktop.ipc.method", { attributes: { channel: method.channel } }),
-      ),
+      );
+      return trace
+        ? Effect.withSpan(encoded, "desktop.ipc.method", { attributes: { channel: method.channel } })
+        : encoded;
+    },
   };
 };
 
@@ -281,6 +293,7 @@ export interface DesktopSyncIpcMethodRegistration<
   ResultEncodingServices = never,
 > {
   readonly channel: string;
+  readonly trace?: boolean;
   readonly result: Schema.Codec<
     Result,
     EncodedResult,
@@ -308,15 +321,18 @@ export const makeSyncIpcMethod = <
   >,
 ): DesktopSyncIpcMethod<E | Schema.SchemaError, R | ResultEncodingServices> => {
   const encode = Schema.encodeUnknownEffect(method.result);
+  const trace = method.trace ?? true;
 
   return {
     channel: method.channel,
-    handler: () =>
-      method
-        .handler()
-        .pipe(
-          Effect.flatMap(encode),
-          Effect.withSpan("desktop.ipc.method", { attributes: { channel: method.channel } }),
-        ),
+    trace,
+    handler: () => {
+      const encoded = Effect.flatMap(method.handler(), encode);
+      return trace
+        ? Effect.withSpan(encoded, "desktop.ipc.method", {
+            attributes: { channel: method.channel },
+          })
+        : encoded;
+    },
   };
 };

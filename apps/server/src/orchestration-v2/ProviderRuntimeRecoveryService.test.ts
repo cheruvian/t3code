@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it, vi } from "@effect/vitest";
 import {
   MessageId,
@@ -68,7 +69,7 @@ it.effect("expires orphaned runtime requests before command readiness", () => {
           getRuntimeRecoveryProjection: () => Effect.succeed(projection),
         }),
         Layer.mock(EventSink.EventSinkV2)({ commitCommand: committed }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
@@ -140,7 +141,7 @@ it.effect("reopens orphaned native questions as messages before command readines
           getRuntimeRecoveryProjection: () => Effect.succeed(projection),
         }),
         Layer.mock(EventSink.EventSinkV2)({ commitCommand: committed }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
@@ -194,7 +195,7 @@ it.effect("preserves async questions across startup and shutdown", () => {
           getRuntimeRecoveryProjection: () => Effect.succeed(projection),
         }),
         Layer.mock(EventSink.EventSinkV2)({ commitCommand }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
@@ -272,7 +273,7 @@ it.effect(
               } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -414,7 +415,7 @@ it.effect(
               return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -480,7 +481,7 @@ it.effect("cancels a stale waiting run when no checkpoint capture can finish it"
             return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
           },
         }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
@@ -586,7 +587,7 @@ it.effect(
               return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -836,7 +837,7 @@ it.effect.each([
             return Effect.succeed([]);
           },
         }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
@@ -1005,7 +1006,7 @@ it.effect(
               return Effect.succeed({ committed: true, cancelledEffectCount: 2 } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -1138,7 +1139,7 @@ it.effect("cancels workflow members and child roots without run ids after restar
             return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
           },
         }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),
@@ -1303,7 +1304,7 @@ it.effect(
               return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -1460,7 +1461,7 @@ it.effect(
               return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -1590,7 +1591,7 @@ it.effect(
               return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
             },
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
             runRecoveryOnce: Effect.succeed(false),
           }),
@@ -1750,7 +1751,7 @@ it.effect("leaves delegated tasks to their own child threads after process loss"
             return Effect.succeed({ committed: true, cancelledEffectCount: 0 } as never);
           },
         }),
-        IdAllocator.layer,
+        IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
         Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
           runRecoveryOnce: Effect.succeed(false),
         }),

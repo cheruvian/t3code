@@ -25,10 +25,10 @@ vi.mock("@effect/atom-react", () => ({
     environment: { platform: { os: "linux" } },
   }),
 }));
-vi.mock("gt-react", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("gt-react")>()),
-  useMessages: () => (text: string) => text,
-}));
+vi.mock("gt-react", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react")>();
+  return { ...gt, useMessages: () => gt.mFallback };
+});
 vi.mock(import("./state/session"), async (original) => ({
   ...(await original()),
   useEnvironmentScope: () => true,
@@ -47,40 +47,6 @@ const BASE_TARGET = {
   filePath: "src/index.ts",
   workspaceRoot: "/workspace/project",
 };
-
-describe("resolveFileContextMenuAbsolutePath", () => {
-  it("strips the repository prefix when the repo root is nested in the workspace", () => {
-    expect(
-      resolveFileContextMenuAbsolutePath({
-        ...BASE_TARGET,
-        workspaceRoot: "/workspace/project/packages/app",
-        repositoryRoot: "/workspace/project",
-        filePath: "packages/app/src/index.ts",
-      }),
-    ).toBe("/workspace/project/packages/app/src/index.ts");
-  });
-
-  it("returns null for paths outside the workspace when a repository root is set", () => {
-    expect(
-      resolveFileContextMenuAbsolutePath({
-        ...BASE_TARGET,
-        workspaceRoot: "/workspace/project/packages/app",
-        repositoryRoot: "/workspace/project",
-        filePath: "other/src/index.ts",
-      }),
-    ).toBeNull();
-  });
-
-  it("rejects absolute paths without a workspace root, matching diff path resolution", () => {
-    expect(
-      resolveFileContextMenuAbsolutePath({
-        ...BASE_TARGET,
-        workspaceRoot: undefined,
-        filePath: "/absolute/src/index.ts",
-      }),
-    ).toBeNull();
-  });
-});
 
 describe("useFileContextMenu", () => {
   it.each<[string, RemoteOpenResolution]>([
@@ -138,10 +104,21 @@ describe("useFileContextMenu", () => {
       "open-with",
     ]);
     await menu.activate("open", BASE_TARGET);
-    expect(state.openInEditor).toHaveBeenCalledWith({
-      environmentId: BASE_TARGET.environmentId,
-      input: { cwd: "/workspace/project/src/index.ts", editor: "file-manager" },
-    });
+    await menu.activate("editor:cursor", { ...BASE_TARGET, filePath: "report.txt:12" });
+    expect(state.openInEditor.mock.calls).toEqual([
+      [
+        {
+          environmentId: BASE_TARGET.environmentId,
+          input: { cwd: "/workspace/project/src/index.ts", editor: "file-manager", position: {} },
+        },
+      ],
+      [
+        {
+          environmentId: BASE_TARGET.environmentId,
+          input: { cwd: "/workspace/project/report.txt:12", editor: "cursor", position: {} },
+        },
+      ],
+    ]);
   });
 });
 

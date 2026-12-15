@@ -1,4 +1,3 @@
-import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import {
   CommandId,
   type OrchestrationProjectShell,
@@ -37,7 +36,6 @@ import {
   threadPullRequestsOf,
 } from "../sourceControl/threadPullRequests.ts";
 import * as Orchestrator from "./Orchestrator.ts";
-import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 class ThreadPullRequestServiceV2 extends Context.Service<
@@ -103,7 +101,7 @@ export const resolveProjectForPullRequestDiscovery = Effect.fn(
   };
 });
 
-export function projectWorkspaceMatchesSnapshot(
+function projectWorkspaceMatchesSnapshot(
   currentProject: Option.Option<Pick<OrchestrationProjectShell, "workspaceRoot">>,
   expectedWorkspaceRoot: string,
 ): boolean {
@@ -130,7 +128,6 @@ export const make = Effect.gen(function* () {
   const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
   const random = yield* SecureRandom.SecureRandom;
   const fileSystem = yield* FileSystem.FileSystem;
-  const projections = yield* ProjectionStore.ProjectionStoreV2;
   const settings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
   const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
@@ -150,14 +147,20 @@ export const make = Effect.gen(function* () {
     }
   };
 
-  /** Discovery reads current thread metadata, without counting or loading its history. */
+  // Subagents refresh after their own runs, so sweeps can skip their payloads.
   const readThreadSnapshot = ({ threadId, backfill }: RefreshRequest) =>
-    projections
-      .getPullRequestDiscoverySnapshot({
-        ...(threadId === null ? {} : { threadId }),
-        unsettledOnly: threadId === null && !(backfill || pendingBackfill.size > 0),
-      })
-      .pipe(NodeSqliteClient.readOnly);
+    orchestrator.getPullRequestSnapshot(
+      threadId === null
+        ? {
+            excludeSubagents: true,
+            settled: backfill
+              ? { recent: BACKFILL_THREADS }
+              : pendingBackfill.size > 0
+                ? { threadIds: [...pendingBackfill.keys()] }
+                : "none",
+          }
+        : { threadId },
+    );
 
   // The tracked repositories a thread changed each have their own branch, so an open pull
   // request there is linked like one the thread opened. Only a thread's own events ask: the
@@ -174,7 +177,9 @@ export const make = Effect.gen(function* () {
   ) {
     const tracked = project.trackedFolders ?? [];
     if (tracked.length === 0 || thread.archivedAt !== null) return;
-    const { checkpointScopes } = yield* orchestrator.getCheckpointContext(thread.id);
+    const { checkpointScopes } = yield* orchestrator.getThreadRecords(thread.id, [
+      "checkpointScopes",
+    ]);
     const cwds = new Set(
       checkpointScopes.flatMap((scope) =>
         typeof scope.repositoryPath === "string" &&
@@ -243,37 +248,25 @@ export const make = Effect.gen(function* () {
       request = { ...request, backfill: true };
       needsBackfill = false;
     }
-    const [threadSnapshot, projectShells] = yield* Effect.all([
-      readThreadSnapshot(request),
-      projectStore.listShells(),
-    ]);
-    // Subagent children refresh after their own runs; sweeping them costs a lookup each per minute.
-    const snapshotThreads =
+    const { threads: snapshotThreads, snapshotSequence } = yield* readThreadSnapshot(request);
+    const requested =
       request.threadId === null
-        ? threadSnapshot.threads.filter(
-            (thread) => thread.lineage.relationshipToParent !== "subagent",
-          )
-        : threadSnapshot.threads;
+        ? undefined
+        : snapshotThreads.find((thread) => thread.id === request.threadId);
+    // A thread without a branch can still link pull requests from its tracked folders.
+    const projectShells =
+      request.threadId === null
+        ? yield* projectStore.listShells()
+        : requested?.archivedAt === null
+          ? yield* projectStore.listShells({ projectIds: [requested.projectId] })
+          : [];
     const projects = new Map(projectShells.map((project) => [project.id, project]));
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     if (request.backfill) {
-      // Nothing records a lookup that found no pull request, so every start repeats this.
-      // Only the most recently updated threads are read; older ones wait for their own events.
-      const candidates = snapshotThreads.filter(
-        (thread) =>
-          thread.archivedAt === null &&
-          thread.branch !== null &&
-          (thread.settledOverride === "settled" || thread.settledAt !== null) &&
-          thread.branchPullRequest == null,
-      );
-      const recent = candidates
-        .toSorted(
-          (left, right) =>
-            DateTime.toEpochMillis(right.updatedAt) - DateTime.toEpochMillis(left.updatedAt),
-        )
-        .slice(0, BACKFILL_THREADS);
-      for (const thread of recent) {
-        pendingBackfill.set(thread.id, BACKFILL_ATTEMPTS);
+      for (const thread of snapshotThreads) {
+        if (thread.settledOverride === "settled" || thread.settledAt !== null) {
+          pendingBackfill.set(thread.id, BACKFILL_ATTEMPTS);
+        }
       }
     }
     // A single-thread read only shows whether its own thread is gone. A thread
@@ -485,7 +478,7 @@ export const make = Effect.gen(function* () {
                   commandId: CommandId.make(`server:thread-pull-request:${thread.id}:${uuid}`),
                   threadId: thread.id,
                   projectId: project.id,
-                  snapshotSequence: threadSnapshot.snapshotSequence,
+                  snapshotSequence,
                   expected: {
                     workspaceRoot: project.workspaceRoot,
                     branch: thread.branch,
@@ -523,10 +516,6 @@ export const make = Effect.gen(function* () {
       { concurrency: 32, discard: true },
     );
 
-    const requested =
-      request.threadId === null
-        ? undefined
-        : snapshotThreads.find((thread) => thread.id === request.threadId);
     const requestedProject =
       requested === undefined ? undefined : projects.get(requested.projectId);
     if (requested !== undefined && requestedProject !== undefined) {

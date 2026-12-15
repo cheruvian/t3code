@@ -242,8 +242,9 @@ function resolveWindowOriginPrimaryTarget(): PrimaryEnvironmentTarget {
   };
 }
 
-function resolveDesktopPrimaryTarget(): PrimaryEnvironmentTarget | null {
-  const desktopBootstrap = getDesktopLocalEnvironmentBootstrap();
+function resolveDesktopPrimaryTarget(
+  desktopBootstrap: DesktopEnvironmentBootstrap | null = getDesktopLocalEnvironmentBootstrap(),
+): PrimaryEnvironmentTarget | null {
   if (!desktopBootstrap) {
     return null;
   }
@@ -296,12 +297,14 @@ export function resolvePrimaryEnvironmentHttpUrl(
 }
 
 /** Null only for desktop with its local environment disabled; other hosts fall back to page origin. */
-export function readPrimaryEnvironmentTarget(): PrimaryEnvironmentTarget | null {
+export function readPrimaryEnvironmentTarget(
+  desktopBootstrap?: DesktopEnvironmentBootstrap | null,
+): PrimaryEnvironmentTarget | null {
   if (isLocalEnvironmentDisabled()) {
     return null;
   }
   return (
-    resolveDesktopPrimaryTarget() ??
+    resolveDesktopPrimaryTarget(desktopBootstrap) ??
     resolveConfiguredPrimaryTarget() ??
     resolveWindowOriginPrimaryTarget()
   );

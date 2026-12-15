@@ -1,13 +1,8 @@
-// @effect-diagnostics nodeBuiltinImport:off - the test runs a real TLS h2 server to see which protocol fetch negotiates.
 import * as NodeHttp2 from "node:http2";
 import * as NodeNet from "node:net";
 import * as NodeTls from "node:tls";
-
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import * as Undici from "undici";
 import { afterAll, afterEach, beforeAll, describe, expect } from "vite-plus/test";
@@ -96,19 +91,6 @@ describe("installHttp1FetchDispatcher", () => {
       }),
   );
 });
-
-const runNode = Effect.fnUntraced(function* (args: Array<string>) {
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const child = yield* spawner.spawn(ChildProcess.make(process.execPath, args));
-  return yield* Effect.all(
-    {
-      stdout: child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-      stderr: child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-      exitCode: child.exitCode.pipe(Effect.map(Number)),
-    },
-    { concurrency: "unbounded" },
-  );
-}, Effect.scoped);
 
 describe("ignoreMacosTypeOfServiceEinval", () => {
   const errnoError = (code: string) =>

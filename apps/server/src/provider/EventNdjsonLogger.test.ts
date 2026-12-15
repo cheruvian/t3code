@@ -1,5 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- reads, truncates and lists the log files the logger wrote, synchronously
 import { makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
-// @effect-diagnostics nodeBuiltinImport:off - Native process and filesystem fixtures exercise provider boundaries.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -11,6 +11,8 @@ import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
+import * as Latch from "effect/Latch";
 import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
@@ -24,6 +26,9 @@ import {
 // @effect-diagnostics nodeBuiltinImport:off
 
 const encodeUnknownJson = Schema.encodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+const decodeRecord = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ id: Schema.Number })),
+);
 const decodeUnknownJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
 function observedAsyncSinkFactory(flushed: Deferred.Deferred<void>): EventNdjsonSinkFactory {
@@ -433,6 +438,21 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
     }),
   );
 
+
+  it.effect("flushes a small batch on the default timer", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const basePath = NodePath.join(yield* fs.makeTempDirectoryScoped(), "events.log");
+      const appended = yield* Deferred.make<void>();
+      const store = yield* makeEventNdjsonLogStore(basePath, {sinkFactory:observedAsyncSinkFactory(appended)});
+      yield* Effect.addFinalizer(() => store.close());
+      yield* store.logger("native").write({ id: 1 }, ThreadId.make("timer"));
+      yield* TestClock.adjust("1 second");
+      yield* Deferred.await(appended);
+      const contents = yield* fs.readFileString(ownedLogPath(basePath, "timer"));
+      assert.equal(parseLogLine(contents.trim()).payload, '{"id":1}');
+    }),
+  );
   it.effect("drops transient provider events before serialization", () =>
     Effect.gen(function* () {
       const tempDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-provider-log-"));
@@ -678,6 +698,7 @@ it.layer(NodeServices.layer)("EventNdjsonLogger", (it) => {
       }
     }),
   );
+
 
   it.effect("bounds oversized records while retaining failure details", () =>
     Effect.gen(function* () {

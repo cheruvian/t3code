@@ -21,7 +21,7 @@ describe("desktop local topology reads", () => {
     await reader.refresh();
     const connected = reader.readSnapshot();
     expect(reader.readSnapshot()).toBe(connected);
-    expect(await reader.refresh()).toEqual({ _tag: "Success", bootstraps: connected });
+    expect(await reader.refresh()).toEqual({ _tag: "Success", primary: null, secondaries: connected });
     expect(reader.readSnapshot()).toBe(connected);
 
     entries = [];
@@ -33,8 +33,6 @@ describe("desktop local topology reads", () => {
 
   it.each<Partial<DesktopEnvironmentBootstrap>>([
     { id: "wsl:Debian" },
-    { label: "Renamed backend" },
-    { runningDistro: "Debian" },
     { httpBaseUrl: "http://127.0.0.1:4001" },
     { wsBaseUrl: "ws://127.0.0.1:4001" },
     { bootstrapToken: "bootstrap-2" },
@@ -71,7 +69,7 @@ describe("desktop local topology reads", () => {
       getLocalEnvironmentBootstraps: async () => readBootstraps(),
     }));
 
-    expect(await reader.refresh()).toEqual({ _tag: "Success", bootstraps: [] });
+    expect(await reader.refresh()).toEqual({ _tag: "Success", primary: null, secondaries: [] });
 
     const cause = new Error("IPC unavailable");
     readBootstraps = () => {
@@ -88,18 +86,12 @@ describe("desktop local topology reads", () => {
       wsBaseUrl: "ws://127.0.0.1:4000",
     };
 
+    const primary = { ...secondary, id: PRIMARY_LOCAL_ENVIRONMENT_ID, label: "Windows" };
     const reader = createDesktopSecondaryBootstrapsReader(() => ({
-      getLocalEnvironmentBootstraps: async () => [
-        {
-          ...secondary,
-          id: PRIMARY_LOCAL_ENVIRONMENT_ID,
-          label: "Windows",
-        },
-        secondary,
-      ],
+      getLocalEnvironmentBootstraps: () => [primary, secondary],
     }));
 
-    expect(await reader.refresh()).toEqual({ _tag: "Success", bootstraps: [secondary] });
+    expect(await reader.refresh()).toEqual({ _tag: "Success", primary, secondaries: [secondary] });
   });
 
   it("retains the last successful snapshot only until another read succeeds", async () => {
@@ -118,8 +110,9 @@ describe("desktop local topology reads", () => {
     const connectedSnapshot = reader.readSnapshot();
     expect(connectedSnapshot).toEqual([secondary]);
 
+    const cause = new Error("IPC unavailable");
     readBootstraps = () => {
-      throw new Error("IPC unavailable");
+      throw cause;
     };
     expect(await reader.refresh()).toEqual({ _tag: "Failure", cause: expect.any(Error) });
     expect(reader.readSnapshot()).toBe(connectedSnapshot);

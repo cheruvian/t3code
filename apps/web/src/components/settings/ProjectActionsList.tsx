@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import { SettingsIcon } from "lucide-react";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { commandForProjectScript } from "../../projectScripts";
+import { textDirection } from "../../textDirection";
 import { ScriptIcon } from "../projectScriptEditor";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
@@ -34,7 +35,9 @@ export function ProjectActionsList({
         title={
           <span className="flex min-w-0 items-center gap-2">
             <ScriptIcon icon={script.icon} className="size-4 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 truncate">{script.name}</span>
+            <span dir={textDirection(script.name)} className="min-w-0 truncate">
+              {script.name}
+            </span>
             {script.resource && (
               <span
                 className="shrink-0 rounded-sm border px-1.5 py-px text-2xs font-normal"
@@ -45,7 +48,7 @@ export function ProjectActionsList({
             )}
             {script.runOnWorktreeCreate ? (
               <span className="shrink-0 rounded-sm border border-border/60 px-1.5 py-px text-2xs font-normal text-muted-foreground">
-                {gt("setup", { $context: "badge, action runs when a worktree is created" })}
+                {gt({ context: "badge, action runs when a worktree is created" })`setup`}
               </span>
             ) : null}
             {script.runOnSettle ? (
@@ -70,7 +73,7 @@ export function ProjectActionsList({
               <Button
                 size="icon-xs"
                 variant="ghost-muted"
-                aria-label={gt("Edit {name}", { name: script.name })}
+                aria-label={gt`Edit ${{ name: script.name }}`}
                 disabled={disabled}
                 onClick={() => onEdit(script)}
               >

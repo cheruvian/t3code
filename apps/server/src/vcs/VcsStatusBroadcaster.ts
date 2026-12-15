@@ -13,6 +13,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
@@ -45,6 +46,10 @@ const BACKGROUND_REFRESH_MAX_WAIT_MS = 30_000;
 const VCS_STATUS_REFRESH_FAILURE_BASE_DELAY = Duration.seconds(30);
 const VCS_STATUS_REFRESH_FAILURE_MAX_DELAY = Duration.minutes(15);
 const VCS_STATUS_REFRESH_MAX_CONSECUTIVE_FAILURES = 3;
+const GIT_INIT_PROBE_INTERVAL = Duration.millis(100);
+const GIT_INIT_PROBE_RETRY = 50;
+
+const VCS_STATUS_IDLE_POLL_MAX_DELAY = Duration.minutes(5);
 const MAX_FAILURE_DIAGNOSTIC_VALUES = 8;
 const MAX_FAILURE_DIAGNOSTIC_VALUE_LENGTH = 128;
 
@@ -132,6 +137,7 @@ export function remoteRefreshFailureDiagnostics(cause: Cause.Cause<unknown>) {
 }
 
 interface VcsStatusChange {
+  readonly revision: number;
   readonly cwd: string;
   readonly event: VcsStatusStreamEvent;
   readonly preserveRemotePoller?: boolean;
@@ -156,6 +162,60 @@ interface CachedVcsStatus {
       })
     | null;
 }
+
+const MAX_PENDING_CHANGES = 16;
+
+interface PendingChanges<C, S> {
+  readonly recent: ReadonlyArray<C>;
+  readonly droppedRevision: number;
+  readonly latest: S;
+}
+
+// Each subscription is drained into a one-slot buffer from the stream's first pull, before the
+// reader takes `first`, so a connection that stops reading keeps a bounded backlog. A reader
+// that keeps up gets every change; one more than MAX_PENDING_CHANGES behind gets `catchUp`.
+const withBoundedBacklog = <C extends { readonly revision: number }, S, A>(
+  changes: Stream.Stream<C>,
+  options: {
+    readonly first: ReadonlyArray<A>;
+    readonly sinceRevision: number;
+    readonly initial: S;
+    readonly apply: (latest: S, change: C) => S;
+    readonly toEvent: (change: C) => A;
+    readonly catchUp: (latest: S) => ReadonlyArray<A>;
+  },
+): Stream.Stream<A> =>
+  changes.pipe(
+    Stream.scan(
+      (): PendingChanges<C, S> => ({ recent: [], droppedRevision: 0, latest: options.initial }),
+      (pending, change) => {
+        const recent = [...pending.recent, change];
+        const dropped = recent.length > MAX_PENDING_CHANGES ? recent.shift() : undefined;
+        return {
+          recent,
+          droppedRevision: dropped?.revision ?? pending.droppedRevision,
+          latest: options.apply(pending.latest, change),
+        };
+      },
+    ),
+    Stream.buffer({ capacity: 1, strategy: "sliding" }),
+    Stream.mapAccum(
+      (): number | null => null,
+      (previousRevision, pending) => {
+        const sentRevision = previousRevision ?? options.sinceRevision;
+        const unsent =
+          pending.droppedRevision > sentRevision
+            ? options.catchUp(pending.latest)
+            : pending.recent
+                .filter((change) => change.revision > sentRevision)
+                .map(options.toEvent);
+        return [
+          Math.max(sentRevision, pending.recent.at(-1)?.revision ?? sentRevision),
+          previousRevision === null ? [...options.first, ...unsent] : unsent,
+        ] as const;
+      },
+    ),
+  );
 
 interface CacheCommitResult {
   readonly committed: boolean;
@@ -263,6 +323,54 @@ function fingerprintStatusPart(status: unknown): string {
   return JSON.stringify(status);
 }
 
+function workingTreeFilesDigest(
+  files: ReadonlyArray<VcsStatusLocalResult["workingTree"]["files"][number]>,
+): string {
+  return NodeCrypto.createHash("sha256")
+    .update(JSON.stringify(files.map((file) => [file.path, file.insertions, file.deletions])))
+    .digest("hex")
+    .slice(0, 32);
+}
+
+function projectLocalStatusForSubscriber(
+  local: VcsStatusLocalResult,
+  omitWorkingTreeFiles: boolean,
+): VcsStatusLocalResult {
+  if (!omitWorkingTreeFiles) return local;
+  const { files } = local.workingTree;
+  return {
+    ...local,
+    workingTree: {
+      ...local.workingTree,
+      files: [],
+      filesOmitted: true,
+      fileCount: files.length,
+      ...(files.length === 0 ? {} : { filesDigest: workingTreeFilesDigest(files) }),
+    },
+  };
+}
+
+function projectStatusEventForSubscriber(
+  event: VcsStatusStreamEvent,
+  omitWorkingTreeFiles: boolean,
+): VcsStatusStreamEvent {
+  if (!omitWorkingTreeFiles) return event;
+  switch (event._tag) {
+    case "snapshot":
+      return {
+        ...event,
+        local: projectLocalStatusForSubscriber(event.local, true),
+      };
+    case "localUpdated":
+      return {
+        ...event,
+        local: projectLocalStatusForSubscriber(event.local, true),
+      };
+    case "remoteUpdated":
+      return event;
+  }
+}
+
 const normalizeCwd = (cwd: string) =>
   Effect.service(FileSystem.FileSystem).pipe(
     Effect.flatMap((fs) => fs.realPath(cwd)),
@@ -281,6 +389,14 @@ export const make = Effect.gen(function* () {
     PubSub.unbounded<VcsStatusChange>(),
     (pubsub) => PubSub.shutdown(pubsub),
   );
+  let statusRevision = 0;
+  const pollerActivity = new Map<string, { changes: number }>();
+  const publishStatus = (change: Omit<VcsStatusChange, "revision">) =>
+    Effect.suspend(() => {
+      const activity = pollerActivity.get(change.cwd);
+      if (activity !== undefined) activity.changes += 1;
+      return PubSub.publish(changesPubSub, { ...change, revision: ++statusRevision });
+    });
   const broadcasterScope = yield* Effect.acquireRelease(Scope.make(), (scope) =>
     Scope.close(scope, Exit.void),
   );
@@ -331,6 +447,7 @@ export const make = Effect.gen(function* () {
       {
         readonly fiber: Fiber.Fiber<void>;
         readonly ready: Deferred.Deferred<void>;
+        readonly watching: Deferred.Deferred<void>;
         readonly subscribers: number;
       }
     >(),
@@ -371,8 +488,65 @@ export const make = Effect.gen(function* () {
       Effect.succeed(Duration.min(duration, Duration.seconds(30))),
     ),
   );
-  const watchHead = Effect.fnUntraced(function* (cwd: string, ready: Deferred.Deferred<void>) {
-    const headPath = yield* workflow.headPath(cwd);
+  // `git init` in the terminal calls no RPC, so a plain folder waits for its `.git` to appear.
+  // Git recognizes the repository only once its HEAD and refs (or reftable/) are written, and a
+  // gitfile's target can lag the gitfile, so each `.git` event retries until Git sees it.
+  // Untraced like `watchHead`: a folder that never gets a repository waits for its whole subscription.
+  const awaitInitializedHead = Effect.fnUntraced(function* (
+    cwd: string,
+    ready: Deferred.Deferred<void>,
+  ) {
+    return yield* fs.watch(cwd, { onReady: () => Deferred.doneUnsafe(ready, Exit.void) }).pipe(
+      // On Windows a watch outlives its deleted directory and reports it ~150k times a second.
+      Stream.takeUntilEffect((event) =>
+        event._tag === "Remove"
+          ? fs.exists(cwd).pipe(Effect.map((exists) => !exists))
+          : Effect.succeed(false),
+      ),
+      Stream.filter((event) => path.basename(event.path) === ".git" && event._tag !== "Remove"),
+      Stream.map(() => GIT_INIT_PROBE_RETRY),
+      // A repository created before the watch registered sent it no event, and may still be partial.
+      (events) =>
+        Stream.merge(
+          Stream.fromEffect(
+            Deferred.await(ready).pipe(
+              Effect.andThen(fs.exists(path.join(cwd, ".git"))),
+              Effect.orElseSucceed(() => false),
+              Effect.map((exists) => (exists ? GIT_INIT_PROBE_RETRY : 0)),
+            ),
+          ),
+          events,
+        ),
+      Stream.mapEffect((times) =>
+        workflow.headPath(cwd).pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced(GIT_INIT_PROBE_INTERVAL),
+            times,
+            until: (headPath) => headPath !== null,
+          }),
+        ),
+      ),
+      Stream.filter((headPath) => headPath !== null),
+      Stream.runHead,
+      Effect.map(Option.getOrNull),
+      // A folder that is gone, such as a removed worktree, has nothing to watch.
+      Effect.catchIf(
+        (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+        () => Effect.succeed(null),
+      ),
+    );
+  });
+
+  // Runs for the subscription lifetime, so tracing would leave a span open indefinitely.
+  // `ready` releases subscribers; `watching` means HEAD itself is watched, so branches can be trusted.
+  const watchHead = Effect.fnUntraced(function* (
+    cwd: string,
+    ready: Deferred.Deferred<void>,
+    watching: Deferred.Deferred<void>,
+  ) {
+    const existingHead = yield* workflow.headPath(cwd);
+    const headPath = existingHead ?? (yield* awaitInitializedHead(cwd, ready));
+
     if (headPath === null) return;
     const headDirectory = path.dirname(headPath);
     const isDir = (dir: string) =>
@@ -393,7 +567,9 @@ export const make = Effect.gen(function* () {
     const readyDirs = new Set<string>();
     const markReady = (dir: string) => {
       readyDirs.add(dir);
-      if (readyDirs.size >= 1 + reftableDirs.length) Deferred.doneUnsafe(ready, Exit.void);
+      if (readyDirs.size < 1 + reftableDirs.length) return;
+      Deferred.doneUnsafe(watching, Exit.void);
+      Deferred.doneUnsafe(ready, Exit.void);
     };
     const watchReftable = (dir: string) =>
       fs.watch(dir, { onReady: () => markReady(dir) }).pipe(
@@ -447,13 +623,23 @@ export const make = Effect.gen(function* () {
             (merged, dir) => Stream.merge(merged, watchReftable(dir), { haltStrategy: "left" }),
             headEvents,
           ),
+        (headEvents) =>
+          existingHead === null
+            ? Stream.merge(headEvents, Stream.fromEffect(Deferred.await(watching)))
+            : headEvents,
         Stream.tap(() =>
           Effect.sync(() => {
             branchConfirmedUnder.delete(cwd);
             headGenerations.set(cwd, (headGenerations.get(cwd) ?? 0) + 1);
           }),
         ),
-        Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        (arrivals) =>
+          Stream.unwrap(
+            Effect.map(
+              Stream.toQueue(arrivals, { capacity: 1, strategy: "sliding" }),
+              Stream.fromQueue,
+            ),
+          ),
         Stream.mapEffect(() => readAndPublishBranch(cwd).pipe(Effect.retry(headRefreshRetry))),
         Stream.buffer({ capacity: 1, strategy: "sliding" }),
         Stream.runForEach(() =>
@@ -480,7 +666,8 @@ export const make = Effect.gen(function* () {
       }
       return Effect.gen(function* () {
         const ready = yield* Deferred.make<void>();
-        const fiber = yield* watchHead(cwd, ready).pipe(
+        const watching = yield* Deferred.make<void>();
+        const fiber = yield* watchHead(cwd, ready, watching).pipe(
           Effect.catchCause((cause) =>
             Effect.logWarning("VCS HEAD watch failed", {
               cwdLength: cwd.length,
@@ -494,6 +681,7 @@ export const make = Effect.gen(function* () {
           ready,
           new Map(watchers).set(cwd, {
             ready,
+            watching,
             fiber,
             subscribers: (previous?.subscribers ?? 0) + 1,
           }),
@@ -585,13 +773,18 @@ export const make = Effect.gen(function* () {
         const subscription = yield* PubSub.subscribe(branchChangesPubSub);
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
         const branch = yield* refreshBranchStatusCore(cwd);
-        return Stream.concat(
-          Stream.make({ refName: branch.refName, isRepo: branch.isRepo }),
-          Stream.fromSubscription(subscription).pipe(
-            Stream.filter((event) => event.cwd === cwd && event.revision > branch.revision),
-            Stream.map(({ refName, isRepo }) => ({ refName, isRepo })),
-          ),
-        ).pipe(
+        const changes = Stream.fromSubscription(subscription).pipe(
+          Stream.filter((event) => event.cwd === cwd && event.revision > branch.revision),
+        );
+        const branchValue = ({ refName, isRepo }: typeof branch) => ({ refName, isRepo });
+        return withBoundedBacklog(changes, {
+          first: [branchValue(branch)],
+          sinceRevision: branch.revision,
+          initial: branch,
+          apply: (_latest, event) => event,
+          toEvent: branchValue,
+          catchUp: (latest) => [branchValue(latest)],
+        }).pipe(
           Stream.changesWith(
             (left, right) => left.refName === right.refName && left.isRepo === right.isRepo,
           ),
@@ -690,7 +883,7 @@ export const make = Effect.gen(function* () {
       ? (yield* getCachedStatus(cwd))?.local?.value
       : undefined;
     const branchBefore = options?.pollStamp ? yield* workflow.currentBranch(cwd) : undefined;
-    const localBefore =
+    let localBefore =
       knownLocal ??
       (cachedLocal && branchBefore === cachedLocal.refName
         ? cachedLocal
@@ -707,6 +900,9 @@ export const make = Effect.gen(function* () {
     const poll = options?.pollStamp
       ? yield* workflow.readStatusPoll(cwd, localBefore.refName, options.refreshUpstream !== false)
       : null;
+    if (options?.pollStamp && poll === null && localBefore === cachedLocal) {
+      localBefore = yield* readLocalStatus(cwd);
+    }
     const remoteExit = yield* workflow
       .remoteStatus(
         { cwd },
@@ -841,7 +1037,7 @@ export const make = Effect.gen(function* () {
             yield* workflow.invalidateRemoteStatus(cwd);
           }
           if (options?.publish && result.shouldPublish) {
-            yield* PubSub.publish(changesPubSub, {
+            yield* publishStatus({
               cwd,
               ...(options.preserveRemotePoller ? { preserveRemotePoller: true } : {}),
               event: {
@@ -919,10 +1115,10 @@ export const make = Effect.gen(function* () {
               remote,
               remoteRefName,
             };
-            yield* PubSub.publish(changesPubSub, { cwd, event });
+            yield* publishStatus({ cwd, event });
           } else if (options.publish && changes.committed && changes.remoteChanged) {
             const event = { _tag: "remoteUpdated" as const, remote, remoteRefName };
-            yield* PubSub.publish(changesPubSub, { cwd, event });
+            yield* publishStatus({ cwd, event });
           }
 
           if (changes.committed)
@@ -987,7 +1183,7 @@ export const make = Effect.gen(function* () {
             remote,
             remoteRefName,
           };
-          yield* PubSub.publish(changesPubSub, { cwd, event });
+          yield* publishStatus({ cwd, event });
         }
 
         if (result.committed) yield* publishBranch(cwd, local.refName, local.isRepo);
@@ -1015,7 +1211,7 @@ export const make = Effect.gen(function* () {
         const watcher = watchers.get(cwd);
         return watcher &&
           watcher.fiber.pollUnsafe() === undefined &&
-          Deferred.isDoneUnsafe(watcher.ready)
+          Deferred.isDoneUnsafe(watcher.watching)
           ? watcher.fiber
           : undefined;
       }),
@@ -1176,6 +1372,7 @@ export const make = Effect.gen(function* () {
       const local = yield* readLocalStatus(cwd);
       if (
         !local.isRepo ||
+        local.refName === null ||
         !local.isDefaultRef ||
         local.hasWorkingTreeChanges ||
         local.refName !== remoteRead?.branch
@@ -1184,7 +1381,8 @@ export const make = Effect.gen(function* () {
 
       expectedRevision = (yield* getCachedStatus(cwd))?.revision ?? 0;
       pullAttempted = true;
-      yield* workflow.pullCurrentBranch(cwd);
+      const pull = yield* workflow.autoPullDefaultBranch(cwd, local.refName);
+      if (typeof pull === "string") return null;
       yield* workflow.invalidateStatus(cwd);
       const [refreshedLocal, refreshedRemote] = yield* Effect.all(
         [readLocalStatus(cwd), workflow.remoteStatus({ cwd }, { refreshUpstream: false })],
@@ -1621,6 +1819,8 @@ export const make = Effect.gen(function* () {
     const consecutiveFailuresRef = yield* Ref.make(0);
     const needsInitialRefreshRef = yield* Ref.make(refreshImmediately);
     const pollStamp = yield* Ref.make<string | null>(null);
+    const activity = { changes: 0 };
+    const idleRef = yield* Ref.make({ activity: 0, ticks: 0, streak: 0 });
     const refreshRemoteStatusIfEnabled = Effect.gen(function* () {
       const configuredInterval = yield* automaticRemoteRefreshInterval;
       const activeInterval = Duration.isZero(configuredInterval)
@@ -1631,7 +1831,26 @@ export const make = Effect.gen(function* () {
         return activeInterval;
       }
 
+      const idle = yield* Ref.updateAndGet(idleRef, (state) => ({
+        ...state,
+        ticks: state.ticks + 1,
+      }));
+      const maxIdleTicks = Math.max(
+        1,
+        Math.floor(
+          Duration.toMillis(VCS_STATUS_IDLE_POLL_MAX_DELAY) / Duration.toMillis(activeInterval),
+        ),
+      );
+      if (
+        !needsInitialRefresh &&
+        activity.changes === idle.activity &&
+        idle.ticks < Math.min(2 ** idle.streak, maxIdleTicks)
+      ) {
+        return activeInterval;
+      }
+
       const demandCwds = yield* Ref.get(demandCwdsRef);
+
       const shouldRun =
         needsInitialRefresh ||
         (yield* Effect.forEach(
@@ -1659,9 +1878,15 @@ export const make = Effect.gen(function* () {
           return activeInterval;
         }
         yield* Ref.set(needsInitialRefreshRef, false);
+        yield* Ref.set(idleRef, {
+          streak: activity.changes === idle.activity ? Math.min(idle.streak + 1, 30) : 0,
+          ticks: 0,
+          activity: activity.changes,
+        });
         return exit.value.remote === null ? null : activeInterval;
       }
 
+      yield* Ref.set(idleRef, { streak: 0, ticks: 0, activity: activity.changes });
       const interruptionReasons = exit.cause.reasons.filter(Cause.isInterruptReason);
       if (interruptionReasons.length > 0) {
         return yield* Effect.failCause(Cause.fromReasons<never>(interruptionReasons));
@@ -1690,13 +1915,18 @@ export const make = Effect.gen(function* () {
       );
     }
 
-    while (true) {
-      const nextDelay = yield* refreshRemoteStatusIfEnabled;
-      if (nextDelay === null) {
-        return;
+    pollerActivity.set(cwd, activity);
+    yield* Effect.gen(function* () {
+      while (true) {
+        const nextDelay = yield* refreshRemoteStatusIfEnabled;
+        if (nextDelay === null) return;
+        yield* Effect.sleep(nextDelay);
       }
-      yield* Effect.sleep(nextDelay);
-    }
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => {
+        if (pollerActivity.get(cwd) === activity) pollerActivity.delete(cwd);
+      })),
+    );
   });
 
   const retainRemotePoller = Effect.fn("VcsStatusBroadcaster.retainRemotePoller")(function* (
@@ -1891,8 +2121,11 @@ export const make = Effect.gen(function* () {
             ),
         );
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
-        const initialLocal = yield* localRefreshLocks.withLock(cwd, getOrLoadLocalStatus(cwd));
-        const cachedStatus = yield* getCachedStatus(cwd);
+        const loadedLocal = yield* localRefreshLocks.withLock(cwd, getOrLoadLocalStatus(cwd));
+        const [snapshotRevision, cachedStatus] = yield* cacheCommitLock.withPermit(
+          getCachedStatus(cwd).pipe(Effect.map((cached) => [statusRevision, cached] as const)),
+        );
+        const initialLocal = cachedStatus?.local?.value ?? loadedLocal;
         const hasDemandClass = "includeRemote" in input;
         const includeRemote = !hasDemandClass || input.includeRemote !== false;
         const automaticRemoteRefreshInterval =
@@ -1952,8 +2185,6 @@ export const make = Effect.gen(function* () {
           yield* Ref.set(remotePollerIdentityRef, null);
         }, Effect.uninterruptible);
 
-        yield* syncRemotePollerRetention(initialLocal);
-
         const toStreamEvent = (event: VcsStatusChange["event"]): VcsStatusStreamEvent => {
           if (hasDemandClass || !("remoteRefName" in event)) {
             return event;
@@ -1962,10 +2193,9 @@ export const make = Effect.gen(function* () {
           return legacyEvent;
         };
 
-        return Stream.concat(
-          Stream.make(toStreamEvent(makeSnapshotEvent(initialLocal, cachedStatus))),
-          Stream.fromSubscription(subscription).pipe(
-            Stream.filter((event) => event.cwd === cwd),
+        const initial = makeSnapshotEvent(initialLocal, cachedStatus);
+        const changes = Stream.fromSubscription(subscription).pipe(
+            Stream.filter((event) => event.cwd === cwd && event.revision > snapshotRevision),
             Stream.mapEffect((change) => {
               if (change.preserveRemotePoller) {
                 return Effect.succeed(change);
@@ -1990,8 +2220,21 @@ export const make = Effect.gen(function* () {
                 }),
               );
             }),
-            Stream.map((event) => toStreamEvent(event.event)),
-          ),
+        );
+        const projectedChanges = withBoundedBacklog(changes, {
+          first: [toStreamEvent(initial)],
+          sinceRevision: snapshotRevision,
+          initial,
+          apply: (latest, { event }) =>
+            event._tag === "snapshot" ? event :
+            event._tag === "localUpdated" ? { ...latest, local: event.local } :
+            { ...latest, remote: event.remote },
+          toEvent: ({ event }) => toStreamEvent(event),
+          catchUp: (latest) => [toStreamEvent(latest)],
+        });
+        yield* syncRemotePollerRetention(initialLocal);
+        return projectedChanges.pipe(
+          Stream.map((event) => projectStatusEventForSubscriber(event, input.omitWorkingTreeFiles === true)),
         );
       }),
     );

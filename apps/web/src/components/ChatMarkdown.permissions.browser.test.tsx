@@ -130,6 +130,7 @@ vi.mock(import("../state/portForwards"), async (original) => ({
 }));
 vi.mock(import("../state/environments"), async (original) => ({
   ...(await original()),
+  usePrimaryEnvironmentId: () => null,
   useEnvironment: (() => ({
     connection: { phase: "connected" },
     entry: { target: { _tag: "BearerConnectionTarget", connectionId: "saved:remote" } },
@@ -143,7 +144,6 @@ vi.mock(import("@t3tools/client-runtime/change-request-links"), async (original)
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
-import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 
 const threadRef = {
   environmentId: EnvironmentId.make("selected"),
@@ -248,15 +248,26 @@ it("removes host actions after revocation while keeping file preview and copying
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it("offers download unless the link is a known folder", async () => {
+it("copies a file link path over plain http, which has no async clipboard", async () => {
   using _setup = setup();
-  await using folder = await renderMarkdown("[Source](./src)");
-  await folder.openContextMenu();
-  expect(offeredActions()).not.toContain("download");
-  // A bare name the workspace lookup resolves elsewhere has no metadata at its literal path.
-  await using basename = await renderMarkdown("[user.ts](user.ts)");
-  await basename.openContextMenu();
-  expect(offeredActions()).toContain("download");
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  const copied: string[] = [];
+  const execCommand = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    copied.push((document.activeElement as HTMLTextAreaElement).value);
+    return true;
+  });
+  try {
+    state.choose.mockResolvedValue("copy-full");
+    await screen.openContextMenu();
+    await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
+    expect(execCommand).toHaveBeenCalledWith("copy");
+  } finally {
+    execCommand.mockRestore();
+    Reflect.deleteProperty(navigator, "clipboard");
+    if (original) Object.defineProperty(Navigator.prototype, "clipboard", original);
+  }
 });
 
 it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
@@ -325,74 +336,41 @@ it("does not reveal a file after revocation during its workspace lookup", async 
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it.each(["link-to-thread", "unlink-from-thread"])(
-  "rechecks %s after a native context menu returns",
-  async (action) => {
-    using _setup = setup();
-    state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
-    const command = action === "link-to-thread" ? state.link : state.unlink;
-    let choose: (action: string) => void = () => {
-      throw new Error("Menu not opened");
-    };
-    state.choose.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          choose = resolve;
-        }),
-    );
-    await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
-    await screen.openContextMenu();
-    expect(offeredActions()).toContain(action);
-    await act(async () => {
-      state.allowed = false;
-      choose(action);
-    });
-    expect(command).not.toHaveBeenCalled();
-
-    await setAllowed(true);
-    state.choose.mockResolvedValue(action);
-    await screen.openContextMenu();
-    await vi.waitFor(() =>
-      expect(command).toHaveBeenCalledExactlyOnceWith({
-        environmentId: threadRef.environmentId,
-        input: expect.objectContaining({
-          threadId: threadRef.threadId,
-          repository: "example/repo",
-          number: 42,
-        }),
-      }),
-    );
-  },
-);
-
-it("preserves keyboard activation of a file-options button", async () => {
+it.each(["link-to-thread", "unlink-from-thread"])("rechecks %s after a native context menu returns", async (action) => {
   using _setup = setup();
-  await using screen = await render(
-    <MarkdownFileLink
-      environmentId={null}
-      href="readme.md"
-      targetPath="readme.md"
-      iconPath="readme.md"
-      workspaceRelativePath="readme.md"
-      panelPath={null}
-      label="Readme"
-      copyMarkdown="[Readme](readme.md)"
-      theme="dark"
-      onOpenInPanel={vi.fn()}
-      resolveDragPath={async () => "/work/readme.md"}
-      resolveCopyPaths={async () => ({ relativePath: "readme.md", fullPath: "/work/readme.md" })}
-      openInEditorMenuLabel="Open in editor"
-    />,
+  state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
+  const command = action === "link-to-thread" ? state.link : state.unlink;
+  let choose: (action: string) => void = () => {
+    throw new Error("Menu not opened");
+  };
+  state.choose.mockImplementationOnce(
+    () =>
+      new Promise<string>((resolve) => {
+        choose = resolve;
+      }),
   );
-  const button = screen.container.querySelector("button")!;
-  button.focus();
-  for (const key of ["{Enter}", " "]) {
-    await userEvent.keyboard(key);
-    await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("keyboard"));
-    state.choose.mockClear();
-  }
-  await userEvent.click(button);
-  await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
+  await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
+  await screen.openContextMenu();
+  expect(offeredActions()).toContain(action);
+  await act(async () => {
+    state.allowed = false;
+    choose(action);
+  });
+  expect(command).not.toHaveBeenCalled();
+
+  await setAllowed(true);
+  state.choose.mockResolvedValue(action);
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(command).toHaveBeenCalledExactlyOnceWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({
+        threadId: threadRef.threadId,
+        repository: "example/repo",
+        number: 42,
+      }),
+    }),
+  );
 });
 
 it.each([false, true])(

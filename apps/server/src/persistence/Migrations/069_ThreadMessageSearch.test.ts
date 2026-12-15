@@ -1,10 +1,7 @@
 import { assert, it } from "@effect/vitest";
-import { ATTACHMENT_ONLY_BOOTSTRAP_PROMPT } from "@t3tools/shared/composerContextReferences";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
-
-import { rebuildMessageSearch } from "../../orchestration-v2/messageSearchIndex.ts";
 import { runMigrations } from "../Migrations.ts";
 
 const layer = it.layer(NodeSqliteClient.layer({ filename: ":memory:" }));
@@ -144,7 +141,7 @@ it.effect.each(["message", "thread"])(
   (corrupt) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 68 });
+      yield* runMigrations({ toMigrationInclusive: 79 });
       const timestamp = "2026-09-01T00:00:00.000Z";
       yield* sql`
         INSERT INTO orchestration_v2_projection_threads (
@@ -175,8 +172,8 @@ it.effect.each(["message", "thread"])(
             ('corrupt-user', 'thread-1', 'user', 0, ${timestamp}, ${timestamp}, '{not json')
         `;
       }
-      yield* runMigrations({ toMigrationInclusive: 99 });
-      // Migration 100's index still stops on a damaged user message, a separate fix.
+      yield* runMigrations({ toMigrationInclusive: 111 });
+      // The turn-start index still stops on a damaged user message, a separate fix.
       yield* sql`DELETE FROM orchestration_v2_projection_messages WHERE message_id = 'corrupt-user'`;
       yield* runMigrations();
       const indexed = () =>

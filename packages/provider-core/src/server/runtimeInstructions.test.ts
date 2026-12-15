@@ -1,7 +1,6 @@
 import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
-  AGENT_FEEDBACK_INSTRUCTIONS,
   buildRuntimeInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
@@ -88,11 +87,15 @@ describe("buildRuntimeInstructions", () => {
       buildRuntimeInstructions({ harness: "Codex", agentFeedback: "off" }),
       "t3_feedback",
     );
+    const expected = {
+      "on-request": "only when the user asks you to send T3 feedback",
+      auto: "Send one, then continue, when a T3 tool",
+    };
     for (const agentFeedback of ["on-request", "auto"] as const) {
       for (const pullRequestLinking of [true, false]) {
         assert.include(
           buildRuntimeInstructions({ harness: "Codex", agentFeedback, pullRequestLinking }),
-          AGENT_FEEDBACK_INSTRUCTIONS[agentFeedback],
+          expected[agentFeedback],
         );
       }
     }

@@ -1,8 +1,8 @@
+import { cdp } from "vite-plus/test/browser";
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { useState, type Ref } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { cdp } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 

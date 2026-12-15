@@ -2,7 +2,6 @@ import {
   type VcsStatusResult,
   type VcsStatusAccumulatedResult,
   ProjectId,
-  type PullRequestSummary,
   SourceControlProviderKind,
 } from "@t3tools/contracts";
 
@@ -12,8 +11,6 @@ import {
   resolveDisplayedThreadPr,
   resolveDisplayedThreadPrProvider,
 } from "./ThreadStatusIndicators";
-
-import { newestPullRequestSummary } from "../state/pullRequests";
 
 function status(overrides: Partial<VcsStatusAccumulatedResult> = {}): VcsStatusAccumulatedResult {
   return {
@@ -50,40 +47,6 @@ function mergedFeaturePr(): NonNullable<VcsStatusResult["pr"]> {
   };
 }
 
-function pullRequestSummary(
-  state: PullRequestSummary["state"],
-  updatedAt: string,
-): PullRequestSummary {
-  return {
-    provider: SourceControlProviderKind.make("github"),
-    projectId: ProjectId.make("project-1"),
-    repository: "pingdotgg/t3code",
-    number: 42,
-    title: "Feature PR",
-    url: "https://github.com/pingdotgg/t3code/pull/42",
-    state,
-    headBranch: "feature/current",
-    baseBranch: "main",
-    updatedAt,
-  };
-}
-
-describe("shared pull request state", () => {
-  it("never lets a stale open response regress a merged observation", () => {
-    const merged = pullRequestSummary("merged", "2026-09-03T01:01:00.000Z");
-    const staleOpen = pullRequestSummary("open", "2026-09-03T01:00:00.000Z");
-
-    expect(newestPullRequestSummary(merged, staleOpen)).toBe(merged);
-  });
-
-  it("accepts a newer open state after a closed pull request is reopened", () => {
-    const closed = pullRequestSummary("closed", "2026-09-03T01:00:00.000Z");
-    const reopened = pullRequestSummary("open", "2026-09-03T01:01:00.000Z");
-
-    expect(newestPullRequestSummary(closed, reopened)).toBe(reopened);
-  });
-});
-
 describe("resolveDisplayedThreadPr", () => {
   const featureBranch = "feature/current";
   const mergedPr = mergedFeaturePr();
@@ -111,7 +74,7 @@ describe("resolveDisplayedThreadPr", () => {
     expect(resolveDisplayedThreadPrProvider(input)).toEqual(provider);
   });
 
-  it.each(["open", "merged", "closed"] as const)(
+  it.each(["open", "merged"] as const)(
     "only shows an unlinked branch PR while open (state=%s)",
     (state) => {
       const branchPr = { ...mergedPr, state };
@@ -126,6 +89,27 @@ describe("resolveDisplayedThreadPr", () => {
       );
     },
   );
+
+  it("hides the open branch PR once it is unlinked from the thread", () => {
+    const branchPr = { ...mergedPr, state: "open" as const };
+    const dismissed = {
+      host: "github.com",
+      repository: "pingdotgg/t3code",
+      number: branchPr.number,
+      url: branchPr.url,
+      source: "stack-dismissed" as const,
+      linkedAt: "2026-09-03T00:00:00.000Z",
+      snapshot: null,
+      stack: null,
+    };
+    expect(
+      resolveDisplayedThreadPr({
+        threadBranch: featureBranch,
+        gitStatus: status({ pr: branchPr }),
+        pullRequests: [dismissed],
+      }),
+    ).toBeNull();
+  });
 
   it("never attaches a PR reported by main to the feature thread", () => {
     const mainPr = {

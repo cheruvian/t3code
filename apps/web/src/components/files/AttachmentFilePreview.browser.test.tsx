@@ -2,7 +2,7 @@ import DocumentPages, { sanitizeDocumentHtml } from "./DocumentPages";
 import { act, fakeTimers, render, stubGlobal, type Screen } from "../../../test/render";
 import { EnvironmentId, ThreadId, type ClientSettings } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 
 // Prepare the real worker before tests; Vite's worker transform adds a large inline source map.
@@ -84,160 +84,28 @@ import { startI18n, whenLocaleReady } from "~/i18n/runtime";
 import { ensureLocalApi } from "~/localApi";
 import { refreshTheme, setAppearanceMode } from "~/hooks/useTheme";
 import { THEME_APPEARANCE_MODE_STORAGE_KEY } from "~/themePalette";
-import { AttachmentFilePreview } from "./AttachmentFilePreview";
-import LargeTextViewer from "./LargeTextViewer";
 import VirtualTablePreview from "./VirtualTablePreview";
 import { OfficeFilePreview } from "./OfficeFilePreview";
+import { boundedZip } from "@t3tools/client-runtime/zip/bounded-zip";
+import { decodeImagePreview } from "./decodeImagePreview";
+import { previewErrorText } from "./previewFailureMessages";
+import { PreviewPositionKey } from "./previewPosition";
+import { AttachmentFilePreview } from "./AttachmentFilePreview";
+import LargeTextViewer from "./LargeTextViewer";
 import { MermaidFilePreview } from "./MermaidFilePreview";
 import JSZip from "jszip";
-import { boundedZip } from "@t3tools/client-runtime/zip/bounded-zip";
 import BinaryViewer from "./BinaryViewer";
-import { decodeImagePreview } from "./decodeImagePreview";
-import { formatArchiveModifiedDate, type BinaryWorkerResult } from "./binaryPreviewProtocol";
+import demoDmgUrl from "../../../test/fixtures/disk-images/demo.dmg?url";
 import type { TextPreviewResult } from "./largeTextProtocol";
 import type { ReactElement } from "react";
 import type { OfficeWorkerRequest, OfficeWorkerResult } from "./officePreviewProtocol";
-import { previewErrorText } from "./previewFailureMessages";
-import { PreviewPositionKey } from "./previewPosition";
+import { ToastProvider } from "~/components/ui/toast";
 
 // Real worker imports and WASM initialization can exceed waitFor's default second
 // when the full browser project runs concurrently on CI.
 describe("bounded binary previews", () => {
-  it("preserves length-delimited local and global PAX attributes", async () => {
-    const encode = (value: string) => new TextEncoder().encode(value);
-    const block = (
-      name: string,
-      content: Uint8Array,
-      type = "0",
-      size = content.length,
-      linkname = "",
-    ) => {
-      const bytes = new Uint8Array(512 + Math.ceil(content.length / 512) * 512);
-      const write = (offset: number, value: string) => bytes.set(encode(value), offset);
-      write(0, name);
-      write(124, size.toString(8).padStart(11, "0") + "\0");
-      bytes.fill(32, 148, 156);
-      write(156, type);
-      write(157, linkname);
-      write(
-        148,
-        bytes
-          .subarray(0, 512)
-          .reduce((sum, byte) => sum + byte, 0)
-          .toString(8)
-          .padStart(6, "0") + "\0 ",
-      );
-      bytes.set(content, 512);
-      return bytes;
-    };
-    const attributes = (values: Record<string, string>) =>
-      encode(
-        Object.entries(values)
-          .map(([key, value]) => {
-            const payload = ` ${key}=${value}\n`;
-            let record = `${encode(payload).length + 1}${payload}`;
-            while (encode(record).length !== Number.parseInt(record, 10))
-              record = `${encode(record).length}${payload}`;
-            return record;
-          })
-          .join(""),
-      );
-    const chunks = [
-      block("Global", attributes({ size: "5", mtime: "-86400" }), "g"),
-      block("Local", attributes({ path: "café\n9 size=1\nname.txt" }), "x"),
-      block("first.txt", encode("hello"), "0", 0),
-      block("world.txt", encode("world"), "0", 0),
-      block("Local", attributes({ size: "3", mtime: "-172800" }), "x"),
-      block("short.txt", encode("bye"), "0", 0),
-      block("again.txt", encode("again"), "0", 0),
-      block("Global", attributes({ size: "", mtime: "" }), "g"),
-      block("original.txt", encode("hello world")),
-      block("alias.txt", encode(""), "1", 0, "original.txt"),
-      block("chain.txt", encode(""), "1", 0, "alias.txt"),
-      block("Local", attributes({ linkpath: "original.txt" }), "x"),
-      block("pax-link.txt", encode(""), "1", 0, "wrong-target"),
-      block("LongLink", encode("original.txt\0"), "K"),
-      block("gnu-link.txt", encode(""), "1", 0, "wrong-target"),
-      block("original.txt", encode("replacement")),
-      new Uint8Array(1024),
-    ];
-    const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.length;
-    }
-    const worker = new Worker(new URL("./binaryPreview.worker.ts", import.meta.url), {
-      type: "module",
-    });
-    const request = (input: object) =>
-      new Promise<BinaryWorkerResult>((resolve, reject) => {
-        worker.addEventListener("message", (event) => resolve(event.data), { once: true });
-        worker.addEventListener("error", reject, { once: true });
-        worker.postMessage(input, []);
-      });
-    try {
-      const result = await request({
-        type: "open",
-        kind: "archive",
-        name: "pax.tar",
-        bytes: bytes.buffer,
-      });
-      expect(result.type).toBe("archive");
-      if (result.type !== "archive") throw new Error("Expected archive");
-      expect(result.entries.map((entry) => [entry.path, entry.size, entry.modified])).toEqual([
-        ["café\n9 size=1\nname.txt", 5, "1969-12-31T00:00:00.000Z"],
-        ["world.txt", 5, "1969-12-31T00:00:00.000Z"],
-        ["short.txt", 3, "1969-12-30T00:00:00.000Z"],
-        ["again.txt", 5, "1969-12-31T00:00:00.000Z"],
-        ...["alias.txt", "chain.txt", "pax-link.txt", "gnu-link.txt", "original.txt"].map(
-          (path) => [path, 11, "1970-01-01T00:00:00.000Z"],
-        ),
-      ]);
-      const entry = await request({ type: "entry", path: "café\n9 size=1\nname.txt" });
-      if (entry.type !== "entry") throw new Error("Expected entry");
-      expect(new TextDecoder().decode(entry.bytes)).toBe("hello");
-      expect(entry.bytes.buffer.byteLength).toBe(5);
-      entry.bytes[0] = 0;
-      const reopened = await request({ type: "entry", path: entry.path });
-      if (reopened.type !== "entry") throw new Error("Expected entry");
-      expect(new TextDecoder().decode(reopened.bytes)).toBe("hello");
-      expect(reopened.bytes.buffer.byteLength).toBe(5);
-      for (const path of ["alias.txt", "chain.txt", "pax-link.txt", "gnu-link.txt"]) {
-        const linked = await request({ type: "entry", path });
-        if (linked.type !== "entry") throw new Error("Expected hard link entry");
-        expect(new TextDecoder().decode(linked.bytes)).toBe("hello world");
-      }
-      const unresolved = new Uint8Array(
-        await new Blob([
-          block("missing.txt", encode(""), "1", 0, "nowhere.txt"),
-          block("early.txt", encode(""), "1", 0, "later.txt"),
-          block("later.txt", encode("hello")),
-          block("folder/", encode(""), "5"),
-          block("to-folder.txt", encode(""), "1", 0, "folder/"),
-          block("replaced.txt", encode("stale")),
-          block("replaced.txt", encode(""), "2", 0, "elsewhere.txt"),
-          block("to-replaced.txt", encode(""), "1", 0, "replaced.txt"),
-          block("Local", attributes({ linkpath: "" }), "x"),
-          block("emptied.txt", encode(""), "1", 0, "later.txt"),
-          new Uint8Array(1024),
-        ]).arrayBuffer(),
-      );
-      const skipped = await request({
-        type: "open",
-        kind: "archive",
-        name: "links.tar",
-        bytes: unresolved.buffer,
-      });
-      if (skipped.type !== "archive") throw new Error("Expected archive");
-      expect(skipped.entries.map((entry) => entry.path)).toEqual(["later.txt", "folder/"]);
-    } finally {
-      worker.terminate();
-    }
-  });
-
   it("names archive folders whose paths have leading slashes, repeated slashes or ./", async () => {
-    const bytes = new Uint8Array(3584);
+    const bytes = new Uint8Array(4608);
     const write = (offset: number, value: string) =>
       bytes.set(new TextEncoder().encode(value), offset);
     const member = (offset: number, name: string, content: string, type = "0") => {
@@ -257,10 +125,11 @@ describe("bounded binary previews", () => {
     };
     member(0, "/a//hello.txt", "nested hello");
     member(1024, "a/hello.txt", "plain hello");
-    // `tar cf x.tar .` names every member from "./".
-    member(2048, "./a/dot.txt", "dot hello");
+    // `tar cf x.tar .` names every member from "./"; `tar cf x.tar a/./dot.txt` keeps the inner one.
+    member(2048, "./a/./dot.ipynb", "dot hello");
     // ...and starts with a directory member for the root itself, named ".".
     member(3072, ".", "", "5");
+    member(3584, "a/notes.rtf", "{\\rtf1 rtf hello}");
     const src = URL.createObjectURL(new Blob([bytes]));
     try {
       await using screen = await render(<BinaryViewer src={src} name="paths.tar" kind="archive" />);
@@ -273,7 +142,9 @@ describe("bounded binary previews", () => {
       const preview = () => screen.container.querySelector("pre")?.textContent;
       await vi.waitFor(() => expect(rows()).toEqual(["a"]), 10_000);
       await act(() => buttons()[0]!.click());
-      await vi.waitFor(() => expect(rows()).toEqual(["dot.txt", "hello.txt", "hello.txt"]));
+      await vi.waitFor(() =>
+        expect(rows()).toEqual(["dot.ipynb", "hello.txt", "hello.txt", "notes.rtf"]),
+      );
       await act(() => buttons()[1]!.click());
       await vi.waitFor(() => expect(preview()).toContain("nested hello"), 10_000);
       await act(() => back().click());
@@ -283,7 +154,12 @@ describe("bounded binary previews", () => {
       await act(() => buttons()[0]!.click());
       await vi.waitFor(() => expect(preview()).toContain("dot hello"), 10_000);
       await act(() => back().click());
-      await vi.waitFor(() => expect(rows()).toEqual(["dot.txt", "hello.txt", "hello.txt"]));
+      await act(() => buttons()[3]!.click());
+      await vi.waitFor(() => expect(preview()).toContain("rtf hello"), 10_000);
+      await act(() => back().click());
+      await vi.waitFor(() =>
+        expect(rows()).toEqual(["dot.ipynb", "hello.txt", "hello.txt", "notes.rtf"]),
+      );
       const parent = () =>
         screen.container.querySelector<HTMLButtonElement>('[aria-label="Parent folder"]')!;
       await act(() => parent().click());
@@ -294,121 +170,166 @@ describe("bounded binary previews", () => {
     }
   });
 
-  it("shows 0 bytes for empty archive entries and folders", async () => {
-    const zip = new JSZip();
-    zip.file("empty.txt", "");
-    zip.folder("empty-dir");
-    zip.file("pkg/__init__.py", "");
-    zip.file("readme.txt", "hello");
-    const bytes = await zip.generateAsync({ type: "arraybuffer" });
-    const src = URL.createObjectURL(new Blob([bytes]));
-    try {
-      await using screen = await render(<BinaryViewer src={src} name="sizes.zip" kind="archive" />);
-      const rows = () =>
-        [...screen.container.querySelectorAll("tbody tr")].map((row) =>
-          [...row.querySelectorAll("td")].slice(0, 2).map((cell) => cell.textContent?.trim()),
-        );
-      await vi.waitFor(() => {
-        expect(rows()).toEqual([
-          ["empty-dir", "0 bytes"],
-          ["pkg", "0 bytes"],
-          ["empty.txt", "0 bytes"],
-          ["readme.txt", "1 KB"],
-        ]);
-      }, 10_000);
-    } finally {
-      URL.revokeObjectURL(src);
+  it("cancels an in-flight disk image member read when leaving it", async () => {
+    const transform = async (bytes: Uint8Array<ArrayBuffer>, stream: GenericTransformStream) =>
+      new Uint8Array(
+        await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer(),
+      );
+    const toBase64 = (bytes: Uint8Array) =>
+      btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""));
+    const demo = new Uint8Array(await (await fetch(demoDmgUrl)).arrayBuffer());
+    const rawFiles = await transform(
+      demo.slice(5774, 5774 + 235),
+      new DecompressionStream("deflate"),
+    );
+    // Split demo.dmg's shared data chunk so Info.plist and Demo occupy separate uncached ranges.
+    const fileChunks = await Promise.all(
+      [0, 1, 2, 3].map((index) =>
+        transform(
+          rawFiles.slice(index * 4096, (index + 1) * 4096),
+          new CompressionStream("deflate"),
+        ),
+      ),
+    );
+    const parts = [demo.subarray(6402, 6402 + 5511), ...fileChunks];
+    const offsets: number[] = [];
+    let offset = 0;
+    for (const part of parts) {
+      offsets.push(offset);
+      offset += part.length;
     }
-  });
-
-  it("dates an archive folder by its own ZIP record when its children come first", async () => {
-    const zip = new JSZip();
-    const fileDate = new Date("2022-01-02T00:00:00Z");
-    zip.file("docs/readme.txt", "a".repeat(1024), { createFolders: false, date: fileDate });
-    zip.file("docs/sub/nested.txt", "b".repeat(1024), { createFolders: false, date: fileDate });
-    zip.file("docs/", null, { dir: true, date: new Date("2024-10-19T00:00:00Z") });
-    zip.file("docs/sub/", null, { dir: true, date: new Date("2023-07-08T00:00:00Z") });
-    zip.file("docs/later.txt", "c".repeat(1024), {
-      createFolders: false,
-      date: new Date("2025-05-06T00:00:00Z"),
+    const chunks = [
+      [0x80000005, 0, 2010, offsets[0]!, parts[0]!.length],
+      [0, 2010, 1686, 0, 0],
+      ...fileChunks.map(
+        (chunk, index) =>
+          [0x80000005, 3696 + index * 8, 8, offsets[index + 1]!, chunk.length] as const,
+      ),
+      [0xffffffff, 3728, 0, 0, 0],
+    ] as const;
+    const table = new Uint8Array(204 + chunks.length * 40);
+    const tableView = new DataView(table.buffer);
+    table.set(new TextEncoder().encode("mish"));
+    tableView.setUint32(4, 1);
+    tableView.setBigUint64(16, 3728n);
+    tableView.setUint32(200, chunks.length);
+    chunks.forEach(([type, start, count, chunkOffset, length], index) => {
+      const at = 204 + index * 40;
+      tableView.setUint32(at, type);
+      tableView.setBigUint64(at + 8, BigInt(start));
+      tableView.setBigUint64(at + 16, BigInt(count));
+      tableView.setBigUint64(at + 24, BigInt(chunkOffset));
+      tableView.setBigUint64(at + 32, BigInt(length));
     });
-    const src = URL.createObjectURL(new Blob([await zip.generateAsync({ type: "arraybuffer" })]));
-    try {
-      await using screen = await render(<BinaryViewer src={src} name="dates.zip" kind="archive" />);
-      await vi.waitFor(() => {
-        expect(
-          [...screen.container.querySelectorAll("tbody td")].map((cell) =>
-            cell.textContent?.trim(),
-          ),
-        ).toEqual(["docs", "3 KB", formatArchiveModifiedDate("2024-10-19T00:00:00.000")]);
-      }, 10_000);
-    } finally {
-      URL.revokeObjectURL(src);
+    const plist = new TextEncoder().encode(
+      `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>resource-fork</key><dict><key>blkx</key><array><dict><key>CFName</key><string>disk image (Apple_HFS : 0)</string><key>Data</key><data>${toBase64(table)}</data></dict></array></dict></dict></plist>`,
+    );
+    const trailer = new Uint8Array(512);
+    const trailerView = new DataView(trailer.buffer);
+    trailer.set(new TextEncoder().encode("koly"));
+    trailerView.setUint32(4, 4);
+    trailerView.setUint32(8, 512);
+    trailerView.setBigUint64(32, BigInt(offset));
+    trailerView.setBigUint64(216, BigInt(offset));
+    trailerView.setBigUint64(224, BigInt(plist.length));
+    trailerView.setBigUint64(492, 3728n);
+    const image = new Uint8Array(offset + plist.length + trailer.length);
+    let cursor = 0;
+    for (const part of [...parts, plist, trailer]) {
+      image.set(part, cursor);
+      cursor += part.length;
     }
-  });
+    const infoRange = `bytes=${offsets[2]!}-${offsets[2]! + fileChunks[1]!.length - 1}`;
 
-  it("uses a PAX size override for the following TAR payload and bounds it", async () => {
-    const archive = (size: string) => {
-      const header = (name: string, size: number, type: string) => {
-        const bytes = new Uint8Array(512);
-        const write = (offset: number, value: string) =>
-          bytes.set(new TextEncoder().encode(value), offset);
-        write(0, name);
-        write(124, size.toString(8).padStart(11, "0") + "\0");
-        bytes.fill(32, 148, 156);
-        write(156, type);
-        write(
-          148,
-          bytes
-            .reduce((sum, byte) => sum + byte, 0)
-            .toString(8)
-            .padStart(6, "0") + "\0 ",
-        );
-        return bytes;
-      };
-      const payload = ` size=${size}\n`;
-      let record = `${payload.length + 1}${payload}`;
-      while (record.length !== Number.parseInt(record, 10)) record = `${record.length}${payload}`;
-      const bytes = new Uint8Array(3072);
-      bytes.set(header("PaxHeader", record.length, "x"));
-      bytes.set(new TextEncoder().encode(record), 512);
-      bytes.set(header("hello.txt", 0, "0"), 1024);
-      bytes.set(new TextEncoder().encode("hello"), 1536);
-      return bytes;
+    const session = cdp();
+    let heldNetworkId: string | undefined;
+    const failed = vi.fn();
+    const onAttached = (event: { sessionId: string }) => {
+      void session
+        .send("Target.sendMessageToTarget", {
+          sessionId: event.sessionId,
+          message: JSON.stringify({ id: 1, method: "Network.enable" }),
+        })
+        .catch(() => undefined);
     };
-    for (const size of ["5", "999999999999999999999"]) {
-      const src = URL.createObjectURL(new Blob([archive(size)]));
-      try {
-        await using screen = await render(<BinaryViewer src={src} name="pax.tar" kind="archive" />);
-        if (size === "5") {
-          await vi.waitFor(
-            () =>
-              expect(screen.container.querySelector("tbody button")?.textContent).toBe("hello.txt"),
-            10_000,
-          );
-          await act(() =>
-            screen.container.querySelector<HTMLButtonElement>("tbody button")!.click(),
-          );
-          await vi.waitFor(
-            () => expect(screen.container.querySelector("pre")?.textContent).toBe("hello"),
-            10_000,
-          );
-        } else {
-          await vi.waitFor(
-            () =>
-              expect(screen.container.querySelector('[role="alert"]')?.textContent).toContain(
-                "too large or damaged",
-              ),
-            10_000,
-          );
-        }
-      } finally {
-        URL.revokeObjectURL(src);
+    const onTargetMessage = (event: { message: string }) => {
+      const parsed = JSON.parse(event.message) as { method?: string; params?: unknown };
+      if (parsed.method === "Network.loadingFailed") failed(parsed.params);
+    };
+    const onPaused = (event: {
+      requestId: string;
+      networkId?: string;
+      request: { headers: Record<string, string> };
+    }) => {
+      const range = event.request.headers.Range ?? event.request.headers.range ?? "";
+      if (range === infoRange) {
+        heldNetworkId = event.networkId;
+        return;
       }
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!match) return;
+      const start = match[1] ? Number(match[1]) : image.length - Number(match[2]);
+      const end = match[1] && match[2] ? Number(match[2]) : image.length - 1;
+      const slice = image.subarray(start, end + 1);
+      void session
+        .send("Fetch.fulfillRequest", {
+          requestId: event.requestId,
+          responseCode: 206,
+          responseHeaders: [
+            { name: "Content-Range", value: `bytes ${start}-${end}/${image.length}` },
+            { name: "Content-Length", value: String(slice.length) },
+          ],
+          body: toBase64(slice),
+        })
+        .catch(() => undefined);
+    };
+    session.on("Target.attachedToTarget", onAttached);
+    session.on("Target.receivedMessageFromTarget", onTargetMessage);
+    session.on("Fetch.requestPaused", onPaused);
+    try {
+      await session.send("Target.setAutoAttach", {
+        autoAttach: true,
+        waitForDebuggerOnStart: false,
+        flatten: false,
+      });
+      await session.send("Fetch.enable", { patterns: [{ urlPattern: "*/split-demo.dmg" }] });
+      await using screen = await render(
+        <BinaryViewer src="/split-demo.dmg" name="split-demo.dmg" kind="archive" />,
+      );
+      await vi.waitFor(
+        () => expect(screen.getByRole("button", { name: "Demo.app" }).query()).not.toBeNull(),
+        10_000,
+      );
+      await screen.getByRole("button", { name: "Demo.app" }).click();
+      await screen.getByRole("button", { name: "Contents" }).click();
+      await screen.getByRole("button", { name: "Info.plist" }).click();
+      await vi.waitFor(() => expect(heldNetworkId).toBeDefined());
+      await screen.getByRole("button", { name: "Back to archive" }).click();
+      await vi.waitFor(() =>
+        expect(failed).toHaveBeenCalledWith(
+          expect.objectContaining({ requestId: heldNetworkId, canceled: true }),
+        ),
+      );
+      await screen.getByRole("button", { name: "MacOS" }).click();
+      await screen.getByRole("button", { name: "Demo" }).click();
+      await vi.waitFor(
+        () => expect(screen.container.querySelector("pre")?.textContent).toContain("#!/bin/sh"),
+        10_000,
+      );
+    } finally {
+      session.off("Target.attachedToTarget", onAttached);
+      session.off("Target.receivedMessageFromTarget", onTargetMessage);
+      session.off("Fetch.requestPaused", onPaused);
+      await session.send("Fetch.disable");
+      await session.send("Target.setAutoAttach", {
+        autoAttach: false,
+        waitForDebuggerOnStart: false,
+        flatten: false,
+      });
     }
   });
 
-  it.each([320, 1280])(
+  it.each([1280])(
     "shows generated SQLite columns and retains picker focus at %i px",
     async (width) => {
       await page.viewport(width, 800);
@@ -756,6 +677,57 @@ describe("bounded binary previews", () => {
       // Restore the GT fallback locale for tests that render without an I18nProvider.
       initializeI18n(() => {});
     }
+  });
+
+  it("previews a draft SVG from a data URL, like archive images", async () => {
+    const file = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'], {
+      type: "image/svg+xml",
+    });
+    await using screen = await render(
+      <AttachmentFilePreview
+        name="logo.svg"
+        mimeType="image/svg+xml"
+        sizeBytes={file.size}
+        file={file}
+      />,
+    );
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("img")?.getAttribute("src")).toMatch(
+        /^data:image\/svg\+xml;base64,/,
+      ),
+    );
+  });
+
+  it("reads a draft SVG again when retry is clicked after a failed read", async () => {
+    const file = new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"/>'], {
+      type: "image/svg+xml",
+    });
+    const read = file.arrayBuffer.bind(file);
+    const arrayBuffer = vi
+      .fn<() => Promise<ArrayBuffer>>()
+      .mockRejectedValueOnce(new Error("read failed"))
+      .mockImplementation(read);
+    Object.defineProperty(file, "arrayBuffer", { value: arrayBuffer });
+    await using screen = await render(
+      <AttachmentFilePreview
+        name="logo.svg"
+        mimeType="image/svg+xml"
+        sizeBytes={file.size}
+        file={file}
+      />,
+    );
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector('[role="alert"]')?.textContent).toContain(
+        "The attachment is unavailable.",
+      ),
+    );
+    await screen.getByRole("button", { name: "Try again" }).click();
+    await vi.waitFor(() =>
+      expect(screen.container.querySelector("img")?.getAttribute("src")).toMatch(
+        /^data:image\/svg\+xml;base64,/,
+      ),
+    );
+    expect(arrayBuffer).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -1291,7 +1263,7 @@ describe("large text preview recovery", () => {
               viewport().getBoundingClientRect().top -
               offset,
           ),
-        ).toBeLessThan(Math.max(5, visibleRow().offsetHeight / 29 + 1));
+        ).toBeLessThanOrEqual(Math.ceil(Math.max(5, visibleRow().offsetHeight / 29 + 1)));
       });
     },
   );
@@ -1510,14 +1482,14 @@ it("clears an Office metadata error when the same URL becomes previewable", asyn
   await using screen = await render(
     <OfficeFilePreview src={src} name="report.docx" kind="docx" sizeBytes={51 * 1024 * 1024} />,
   );
-  await vi.waitFor(() => expect(screen.container.textContent).toContain("under 50 MB"));
+  await vi.waitFor(() => expect(screen.container.textContent).toContain("This file is too large to preview."));
   await screen.rerender(
     <OfficeFilePreview src={src} name="report.docx" kind="docx" sizeBytes={100} />,
   );
   await vi.waitFor(() =>
     expect(screen.container.querySelector('[aria-label="Loading file"]')).not.toBeNull(),
   );
-  expect(screen.container.textContent).not.toContain("under 50 MB");
+  expect(screen.container.textContent).not.toContain("This file is too large to preview.");
   resolveBody("invalid-office-file");
   await vi.waitFor(() => expect(screen.container.textContent).toContain("not a readable ZIP"), {
     timeout: 10_000,

@@ -1,7 +1,11 @@
 import * as Effect from "effect/Effect";
 
 import { environmentEndpointUrl } from "./endpoint.ts";
-import { executeEnvironmentHttpRequest, makeEnvironmentHttpApiGroupClient } from "../rpc/http.ts";
+import {
+  executeEnvironmentHttpRequest,
+  hedgeIdempotentRequest,
+  makeEnvironmentHttpApiGroupClient,
+} from "../rpc/http.ts";
 
 import { ConnectionTiming } from "../connection/timing.ts";
 
@@ -12,6 +16,6 @@ export const fetchRemoteEnvironmentDescriptor = Effect.fn(
   return yield* executeEnvironmentHttpRequest(
     environmentEndpointUrl(input.httpBaseUrl, "/.well-known/t3/environment"),
     input.timeoutMs ?? (yield* (yield* ConnectionTiming).get).requestSeconds * 1_000,
-    client.descriptor(),
+    hedgeIdempotentRequest(client.descriptor()),
   );
 });

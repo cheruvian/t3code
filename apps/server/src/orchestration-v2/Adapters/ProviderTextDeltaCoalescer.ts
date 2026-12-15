@@ -9,6 +9,7 @@ export interface ProviderTextDeltaUpdate {
   readonly itemId: string;
   readonly text: string;
   readonly completed: boolean;
+  readonly discarded?: true;
 }
 
 export interface ProviderTextDeltaCoalescer {
@@ -23,7 +24,10 @@ export interface ProviderTextDeltaCoalescer {
     readonly finalText?: string;
     readonly emitEmpty?: boolean;
   }) => Effect.Effect<string>;
-  readonly flushTurn: (turnId: string) => Effect.Effect<void>;
+  readonly flushTurn: (
+    turnId: string,
+    discardItem?: (itemId: string) => boolean,
+  ) => Effect.Effect<void>;
 }
 
 interface BufferedProviderText {
@@ -59,6 +63,7 @@ const makeTurnTextDeltaCoalescer = Effect.fn("makeTurnTextDeltaCoalescer")(funct
     readonly completed: boolean;
     readonly onlyDirty: boolean;
     readonly releaseSchedule?: boolean;
+    readonly discardItem?: (itemId: string) => boolean;
   }) =>
     flushLock.withPermit(
       Effect.gen(function* () {
@@ -68,11 +73,13 @@ const makeTurnTextDeltaCoalescer = Effect.fn("makeTurnTextDeltaCoalescer")(funct
           if (!options.predicate(message) || (options.onlyDirty && !message.dirty)) {
             continue;
           }
+          const discarded = options.discardItem?.(message.itemId) === true;
           updates.push({
             turnId: message.turnId,
             itemId: message.itemId,
-            text: message.text,
+            text: discarded ? "" : message.text,
             completed: options.completed,
+            ...(discarded ? { discarded: true as const } : {}),
           });
         }
         const emitUpdates = Effect.forEach(updates, input.emit, { discard: true });
@@ -153,11 +160,12 @@ const makeTurnTextDeltaCoalescer = Effect.fn("makeTurnTextDeltaCoalescer")(funct
           return text;
         }),
       ),
-    flushTurn: (turnId) =>
+    flushTurn: (turnId, discardItem) =>
       drain({
         predicate: (message) => message.turnId === turnId,
         completed: true,
         onlyDirty: false,
+        ...(discardItem === undefined ? {} : { discardItem }),
       }),
   };
 });
@@ -188,12 +196,12 @@ export const makeProviderTextDeltaCoalescer = Effect.fn("makeProviderTextDeltaCo
         getTurn(update.turnId).pipe(Effect.flatMap((turn) => turn.append(update))),
       complete: (update) =>
         getTurn(update.turnId).pipe(Effect.flatMap((turn) => turn.complete(update))),
-      flushTurn: (turnId) =>
+      flushTurn: (turnId, discardItem) =>
         creationLock.withPermit(Effect.sync(() => turns.get(turnId))).pipe(
           Effect.flatMap((turn) =>
             turn === undefined
               ? Effect.void
-              : turn.flushTurn(turnId).pipe(
+              : turn.flushTurn(turnId, discardItem).pipe(
                   Effect.tap(() =>
                     Effect.sync(() => {
                       if (turns.get(turnId) === turn) turns.delete(turnId);

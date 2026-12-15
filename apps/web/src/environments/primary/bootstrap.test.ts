@@ -6,9 +6,9 @@ import {
   DesktopEnvironmentBootstrapIncompleteError,
   PrimaryEnvironmentProtocolUnsupportedError,
   PrimaryEnvironmentUrlInvalidError,
-  readPrimaryEnvironmentTarget,
   resolvePrimaryEnvironmentHttpUrl,
 } from ".";
+import { readPrimaryEnvironmentTarget } from "./target";
 import { installEnvironmentHttpTest } from "../../../test/environmentHttpTest";
 import { refreshDesktopSecondaryBootstraps } from "../../connection/desktopLocal";
 

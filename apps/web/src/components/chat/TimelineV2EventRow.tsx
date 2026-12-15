@@ -1,30 +1,29 @@
+import { AgentElapsed } from "./AgentElapsed";
 import ChatMarkdown from "../ChatMarkdown";
 import { V2ItemInspector } from "./V2ItemInspector";
 import { isV2LifecycleItem } from "./V2LifecycleRow";
 import { v2EventPresentation } from "./TimelineV2EventRow.logic";
-import { WorkLogBlock } from "./WorkLog";
+import { useGT, useMessages } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentThreadDetails } from "../../state/threads";
-import {
-  subagentGroupSummary,
-  summarizeSubagentStatuses,
-} from "@t3tools/client-runtime/state/subagent-display";
-import { useGT, useMessages } from "gt-react";
-import { memo, use, useState } from "react";
-import { ChevronDownIcon } from "lucide-react";
+import { subagentGroupSummary, summarizeSubagentStatuses } from "@t3tools/client-runtime/state/subagent-display";
 import { cn } from "~/lib/utils";
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from "../ui/collapsible";
-import { EnvironmentSubagentAvatar, SubagentElapsed, V2LifecycleRow } from "./V2LifecycleRow";
+import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
+import { WorkLogBlock } from "./WorkLog";
+import { memo, use, useState } from "react";
+import { EnvironmentSubagentAvatar, V2LifecycleRow } from "./V2LifecycleRow";
 import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
-import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
   const ctx = use(TimelineRowCtx);
+  const gt = useGT();
   const { item, visibility, sourceThreadId } = row.projectedItem;
   const retryRunId =
     visibility === "local" &&
@@ -33,8 +32,35 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     ctx.retryableWorkspacePreparationRunIds.has(item.runId)
       ? item.runId
       : null;
-  if (item.type === "subagent" && (row.subagents?.length ?? 1) > 1) {
-    return <V2SubagentGroup key={row.id} row={row} />;
+  if (item.type === "subagent") {
+    const disclosure = row.agentDisclosure;
+    if (!disclosure && (row.subagents?.length ?? 1) > 1) return <V2SubagentGroup key={row.id} row={row} />;
+    const Chevron = disclosure?.expanded ? ChevronUpIcon : ChevronDownIcon;
+    return (
+      <WorkLogBlock continues={row.continuesWorkLog}>
+        {(row.subagents ?? [row.projectedItem]).map(({ item: child }) => (
+          <V2LifecycleRow
+            key={child.id}
+            environmentId={ctx.activeThreadEnvironmentId}
+            item={child}
+            runs={ctx.runs}
+            onOpenThread={ctx.onOpenThread}
+          />
+        ))}
+        {disclosure ? (
+          <button
+            type="button"
+            aria-expanded={disclosure.expanded}
+            data-scroll-anchor-ignore
+            onClick={() => ctx.onToggleWorkGroup(disclosure.groupId, row.id)}
+            className="ms-7 flex min-h-6 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          >
+            {disclosure.expanded ? gt`Show less` : gt`Show ${{ count: disclosure.count }} more`}
+            <Chevron aria-hidden className="size-3.5 shrink-0" />
+          </button>
+        ) : null}
+      </WorkLogBlock>
+    );
   }
   if (item.type === "secret_request") {
     return (
@@ -73,7 +99,7 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
     );
   }
   if (isV2LifecycleItem(item)) {
-    return (
+    const lifecycleRow = (
       <V2LifecycleRow
         environmentId={ctx.activeThreadEnvironmentId}
         item={item}
@@ -85,6 +111,9 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         }
       />
     );
+    return item.type === "run_interrupt_result"
+      ? <WorkLogBlock continues={row.continuesWorkLog}>{lifecycleRow}</WorkLogBlock>
+      : lifecycleRow;
   }
   const presentation = v2EventPresentation(item);
   const Icon = presentation.icon;
@@ -278,9 +307,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
     };
   });
   const summary = subagentGroupSummary(agents, m);
-  const label = gt("{count, plural, one {{count} subagent} other {{count} subagents}}", {
-    count: members.length,
-  });
+  const label = gt`{count, plural, one {${{ count: members.length }} subagent} other {${{ count: members.length }} subagents}}`;
   const statusSummary = summarizeSubagentStatuses(
     agents.map(({ status }) => status),
     m,
@@ -334,7 +361,7 @@ const V2SubagentGroup = memo(function V2SubagentGroup({
             </span>
           </span>
           <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            <SubagentElapsed agent={subagentGroupTiming(agents)} />
+            <AgentElapsed agent={subagentGroupTiming(agents)} />
           </span>
           <ChevronDownIcon
             aria-hidden

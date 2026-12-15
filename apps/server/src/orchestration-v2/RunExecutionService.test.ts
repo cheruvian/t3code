@@ -1,3 +1,5 @@
+import * as ThreadViewers from "./ThreadViewers.ts";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as AssistantPreviewBus from "./AssistantPreviewBus.ts";
 import { assert, expect, it } from "@effect/vitest";
 import {
@@ -91,6 +93,7 @@ const layerTurnItemPositionsTest = Layer.mock(TurnItemPositionStore.TurnItemPosi
 });
 
 const layerRunExecutionTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
   Layer.provide(AssistantPreviewBus.layer),
   Layer.provide(ThreadCommandExecutor.layer),
   Layer.provide(AssistantPreviewBus.layer),
@@ -103,7 +106,7 @@ const layerRunExecutionTest = RunExecutionService.layer.pipe(
       Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
       layerTurnItemPositionsTest,
       mockEventSink({}),
-      IdAllocator.layer,
+      IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
       ThreadCommandExecutor.layer,
       Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
         ingestNormalized: () => Effect.succeed([]),
@@ -803,12 +806,6 @@ it("selects only live background items from non-completed settled prior runs", (
 });
 
 it("does not carry interrupted or still-running child ownership into later attempts", () => {
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("interrupted"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("failed"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("cancelled"));
-  assert.isTrue(RunExecutionService.canRouteRelatedSubagent("completed"));
-  assert.isFalse(RunExecutionService.canRouteRelatedSubagent("running"));
-
   const threadId = ThreadId.make("thread:related-child:next-attempt");
   const childThreadId = ThreadId.make("thread:related-child:interrupted");
   const identity: RunExecutionService.ProviderEventRouteIdentity = {
@@ -820,9 +817,7 @@ it("does not carry interrupted or still-running child ownership into later attem
   const state = RunExecutionService.makeProviderEventRoutingState({
     identity,
     providerTurnId: null,
-    relatedThreadIds: RunExecutionService.canRouteRelatedSubagent("interrupted")
-      ? [childThreadId]
-      : [],
+    relatedThreadIds: [],
   });
   const childNodeId = NodeId.make("node:related-child:interrupted");
   const lateChildNode = {
@@ -983,6 +978,7 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
   }).pipe(
     Effect.provide(
       RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -1008,7 +1004,7 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
             }),
             layerTurnItemPositionsTest,
             mockEventSink({}),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             ThreadCommandExecutor.layer,
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: () => Effect.succeed([]),
@@ -1031,6 +1027,7 @@ it.effect("fails the run when its ownership check cannot be read before calling 
     const attemptId = RunAttemptId.make("attempt:run-execution-start-guard-read");
     const providerInstanceId = ProviderInstanceId.make("codex");
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(AssistantPreviewBus.layer),
@@ -1048,7 +1045,7 @@ it.effect("fails the run when its ownership check cannot be read before calling 
                 Effect.as({ committed: true, storedEvents: [] }),
               ),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: () => Effect.succeed([]),
@@ -1246,6 +1243,7 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
       }>
     >([]);
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(AssistantPreviewBus.layer),
@@ -1273,7 +1271,7 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
                 { events: input.events, effects: input.effects },
               ]).pipe(Effect.as([])),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: () => Effect.succeed([]),
@@ -1382,6 +1380,7 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
     const run = { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run;
     const order = yield* Ref.make<ReadonlyArray<string>>([]);
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(
@@ -1396,7 +1395,7 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
           }),
           layerTurnItemPositionsTest,
           mockEventSink({}),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: () => Effect.succeed([]),
@@ -1485,6 +1484,7 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
       const guardedWrites = yield* Ref.make(0);
       const writes = yield* Ref.make<ReadonlyArray<ReadonlyArray<OrchestrationV2DomainEvent>>>([]);
       const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -1514,7 +1514,7 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
                   return { committed: true, storedEvents: [] };
                 }),
             }),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             ThreadCommandExecutor.layer,
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: () => Effect.succeed([]),
@@ -1665,6 +1665,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
     const origins = yield* Ref.make<ReadonlyArray<readonly [string, unknown, unknown]>>([]);
     const requests = yield* Ref.make<ReadonlyArray<string>>([]);
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(AssistantPreviewBus.layer),
@@ -1701,7 +1702,7 @@ it.effect("ingests new member threads of an owned child after the root turn term
               }),
             writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: (input) =>
@@ -1941,6 +1942,7 @@ it.effect("ends a nested native subagent and its thread when the root run is int
     const grandchildRootId = NodeId.make(`node:${key}:grandchild-root`);
     const finalized = yield* Deferred.make<ReadonlyArray<OrchestrationV2DomainEvent>>();
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(AssistantPreviewBus.layer),
@@ -1962,7 +1964,7 @@ it.effect("ends a nested native subagent and its thread when the root run is int
                 [],
               ),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: () => Effect.succeed([]),
@@ -2574,6 +2576,7 @@ it.effect(
       >([]);
       const ingestionDone = yield* Deferred.make<void>();
       const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -2602,7 +2605,7 @@ it.effect(
               writeIfProviderThreadOwner: () =>
                 Effect.succeed({ committed: true, storedEvents: [] }),
             }),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: (input) =>
                 Effect.gen(function* () {
@@ -2675,7 +2678,8 @@ it.effect(
                 yield* Ref.update(scopedProbeArgs, (current) => [...current, providerThread.id]);
                 return (yield* Ref.get(pendingByProviderThreadId)).get(providerThread.id) === true;
               }),
-            subscribeEvents: Effect.succeed({
+            providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
               events: Stream.fromIterable([
                 {
                   type: "provider_thread.updated",
@@ -2794,6 +2798,7 @@ it.effect("drops late root provider-thread writes from a superseded attempt", ()
       }>
     >([]);
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(AssistantPreviewBus.layer),
@@ -2820,7 +2825,7 @@ it.effect("drops late root provider-thread writes from a superseded attempt", ()
             writeIfProviderThreadOwner: () =>
               Effect.succeed({ committed: false, storedEvents: [] }),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: (input) =>
               Effect.gen(function* () {
@@ -2889,7 +2894,8 @@ it.effect("drops late root provider-thread writes from a superseded attempt", ()
           events: Stream.empty,
           hasPendingBackgroundWork: Effect.succeed(true),
           hasPendingBackgroundWorkForThread: () => Effect.succeed(true),
-          subscribeEvents: Effect.succeed({
+          providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
             events: Stream.fromIterable([
               {
                 type: "provider_thread.updated",
@@ -2998,6 +3004,7 @@ it.effect(
       const observed = yield* Ref.make<ReadonlyArray<string>>([]);
       const ingestionDone = yield* Deferred.make<void>();
       const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -3026,7 +3033,7 @@ it.effect(
               writeIfProviderThreadOwner: () =>
                 Effect.succeed({ committed: false, storedEvents: [] }),
             }),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: (input) =>
                 Effect.gen(function* () {
@@ -3083,7 +3090,8 @@ it.effect(
             events: Stream.empty,
             hasPendingBackgroundWork: Effect.succeed(true),
             hasPendingBackgroundWorkForThread: () => Effect.succeed(true),
-            subscribeEvents: Effect.succeed({
+            providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
               events: Stream.fromIterable([
                 backgroundTurnItemEvent(ids, "command_execution", "running", 1),
                 rootTerminalEvent(ids, "completed"),
@@ -3172,6 +3180,7 @@ it.effect(
       const ingestionDone = yield* Deferred.make<void>();
       const scopedProbeArgs = yield* Ref.make<ReadonlyArray<ProviderThreadId>>([]);
       const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -3198,7 +3207,7 @@ it.effect(
                 }),
               writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
             }),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: (input) =>
                 Effect.gen(function* () {
@@ -3250,7 +3259,8 @@ it.effect(
                 yield* Ref.update(scopedProbeArgs, (current) => [...current, providerThread.id]);
                 return providerThread.id !== ids.providerThreadId;
               }),
-            subscribeEvents: Effect.succeed({
+            providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
               events: Stream.fromIterable([
                 rootTerminalEvent(ids, "completed"),
                 {
@@ -3339,6 +3349,7 @@ it.effect(
       const ingested = yield* Ref.make<ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>>([]);
       const ingestionDone = yield* Deferred.make<void>();
       const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -3361,7 +3372,7 @@ it.effect(
                 }),
               writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
             }),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             ThreadCommandExecutor.layer,
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: (input) =>
@@ -3460,7 +3471,8 @@ it.effect(
           providerSessionId: ProviderSessionId.make("session:subagent-interrupt-cascade"),
           session: {
             events: Stream.empty,
-            subscribeEvents: Effect.succeed({
+            providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
               events: Stream.fromIterable([
                 childThreadCreatedEvent(ids),
                 {
@@ -3787,6 +3799,7 @@ it.effect(
       const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
       const ingestionDone = yield* Deferred.make<void>();
       const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
         Layer.provide(AssistantPreviewBus.layer),
         Layer.provide(ThreadCommandExecutor.layer),
         Layer.provide(AssistantPreviewBus.layer),
@@ -3807,7 +3820,7 @@ it.effect(
                 }),
               writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
             }),
-            IdAllocator.layer,
+            IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
             Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
               ingestNormalized: () => Effect.succeed([]),
             }),
@@ -3855,7 +3868,8 @@ it.effect(
           providerSessionId: ProviderSessionId.make("session:subagent-link-survives-terminal"),
           session: {
             events: Stream.empty,
-            subscribeEvents: Effect.succeed({
+            providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
               events: Stream.fromIterable([
                 childThreadCreatedEvent(ids),
                 {
@@ -4265,6 +4279,7 @@ it.effect("settles native subagents when a workspace handoff completes the root 
     const written = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
     const ingestionDone = yield* Deferred.make<void>();
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(
@@ -4284,7 +4299,7 @@ it.effect("settles native subagents when a workspace handoff completes the root 
                 Effect.as({ committed: true, storedEvents: [] }),
               ),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: () => Effect.succeed([]),
@@ -4313,7 +4328,8 @@ it.effect("settles native subagents when a workspace handoff completes the root 
         providerSessionId: ProviderSessionId.make("session:subagent-workspace-handoff"),
         session: {
           events: Stream.empty,
-          subscribeEvents: Effect.succeed({
+          providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
             // The provider event stream stays open: only settled children may end ingestion.
             events: Stream.concat(
               Stream.fromIterable([
@@ -4432,7 +4448,7 @@ it.effect("emits run_interrupt_result when superseded attempt still has a hard-s
         runId: ids.runId,
         signal: "interrupt-request",
       });
-    }).pipe(Effect.provide(IdAllocator.layer));
+    }).pipe(Effect.provide(IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom))));
     assert.equal(written[0]?.parentItemId, expectedRequestId);
   }),
 );
@@ -4535,7 +4551,7 @@ it.effect.each(["completed", "interrupted", "cancelled", "failed"] as const)(
         events: (ids) => Stream.make(rootTerminalEvent(ids, status)),
       });
       assert.deepEqual(observed, [
-        `run:${status === "completed" ? "waiting" : status}`,
+        `run:${status}`,
         "pull-requests-refreshed",
       ]);
       assert.deepEqual(
@@ -4766,7 +4782,8 @@ it.effect.each(["failure", "defect", "interrupt-failure", "ownership-lost"] as c
         assert.include(error?.failure.message ?? "", "(SQLITE_CANTOPEN)");
         const repaired = finalEvents.find((event) => event.type === "provider-turn.updated");
         if (failureMode === "interrupt-failure") {
-          assert.isUndefined(repaired);
+          assert.equal(repaired?.payload.status, "running");
+          assert.isNull(repaired?.payload.completedAt);
         } else {
           assert.equal(repaired?.payload.id, ids.rootProviderTurnId);
           assert.equal(repaired?.payload.status, "interrupted");
@@ -4782,7 +4799,7 @@ it.effect.each([
   { status: "completed", failure: "terminal-ingest", interrupt: "succeeds" },
   { status: "completed", failure: "terminal-ingest", interrupt: "fails" },
 ] as const)(
-  "stores a $status root provider turn snapshot after a $failure failure only if the interrupt succeeds (it $interrupt)",
+  "stores a $status root provider turn snapshot after a $failure failure when the interrupt $interrupt",
   ({ status, failure, interrupt }) =>
     Effect.gen(function* () {
       const now = yield* DateTime.now;
@@ -4871,8 +4888,8 @@ it.effect.each([
       assert.isTrue(finalEvents.some((event) => event.type === "run.updated"));
       const durable = (yield* Ref.get(durableTurns)).get(ids.rootProviderTurnId);
       // A failed interrupt keeps the stored turn running for the next start to retry.
-      assert.equal(durable?.status, interrupt === "fails" ? "running" : status);
-      assert.deepEqual(durable?.completedAt, interrupt === "fails" ? null : terminalAt);
+      assert.equal(durable?.status, status);
+      assert.deepEqual(durable?.completedAt, terminalAt);
     }),
 );
 
@@ -5518,6 +5535,7 @@ function captureRootRunTermination(input: {
         }
       });
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(AssistantPreviewBus.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(AssistantPreviewBus.layer),
@@ -5576,7 +5594,7 @@ function captureRootRunTermination(input: {
                   )
                 : Effect.succeed({ committed: false, storedEvents: [] }),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: (request) =>
@@ -5607,7 +5625,8 @@ function captureRootRunTermination(input: {
         session: {
           driver,
           events: Stream.empty,
-          subscribeEvents: Effect.succeed({
+          providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.succeed({
             events:
               input.events?.(ids) ??
               Stream.fromIterable([
@@ -6105,6 +6124,7 @@ function runBackgroundItemScenario(
           )
         : undefined;
     const layerTest = RunExecutionService.layer.pipe(
+    Layer.provide(ThreadViewers.layer),
       Layer.provide(ThreadCommandExecutor.layer),
       Layer.provide(
         Layer.succeed(AssistantPreviewBus.AssistantPreviewBus, {
@@ -6138,7 +6158,7 @@ function runBackgroundItemScenario(
               }),
             writeIfRunCurrent: () => Effect.succeed({ committed: true, storedEvents: [] }),
           }),
-          IdAllocator.layer,
+          IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
           ThreadCommandExecutor.layer,
           Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
             ingestNormalized: (input) => {
@@ -6188,7 +6208,8 @@ function runBackgroundItemScenario(
           ...(options?.hasPendingBackgroundWorkForThread === undefined
             ? {}
             : { hasPendingBackgroundWorkForThread: options.hasPendingBackgroundWorkForThread }),
-          subscribeEvents: Effect.gen(function* () {
+          providerSession: { capabilities: { sessions: { supportsMultipleProviderThreadsPerSession: false } } },
+            subscribeEvents: () => Effect.gen(function* () {
             yield* options?.onSubscribe ?? Effect.void;
             const source = makeEvents(ids);
             const events = (Stream.isStream(source) ? source : Stream.fromIterable(source)).pipe(

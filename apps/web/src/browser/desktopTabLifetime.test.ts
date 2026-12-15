@@ -1,10 +1,4 @@
-import {
-  DEFAULT_PREVIEW_APPEARANCE,
-  DEFAULT_PREVIEW_ZOOM_FACTOR,
-  DEFAULT_CLIENT_SETTINGS,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const { closeTab, createTab, stopBrowserRecording } = vi.hoisted(() => ({
@@ -23,12 +17,6 @@ vi.mock("./browserRecording", () => ({
 
 import { acquireDesktopTab } from "./desktopTabLifetime";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
-
-const DEFAULT_TAB_STATE = {
-  zoomFactor: DEFAULT_PREVIEW_ZOOM_FACTOR,
-  colorScheme: DEFAULT_PREVIEW_APPEARANCE,
-};
-import { previewRuntimeTabId } from "./previewRuntimeTabId";
 
 describe("desktopTabLifetime", () => {
   beforeEach(() => {

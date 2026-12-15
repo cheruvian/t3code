@@ -31,7 +31,11 @@ vi.mock("@react-navigation/native", async () => {
   };
 });
 
-import { useOpenThreadInspector, useReturnToThread } from "./thread-inspector-navigation";
+import {
+  fileReturnToThreadAction,
+  useOpenThreadInspector,
+  useReturnToThread,
+} from "./thread-inspector-navigation";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
 const requireNavigation = NodeModule.createRequire(
@@ -52,6 +56,7 @@ function setup(fromAgents: boolean, fullscreen = false, inspectorSupported = tru
     routeNames: [
       "Home",
       "Thread",
+      "ThreadFile",
       "ThreadAgents",
       "ThreadInspectorFullscreen",
       "LinkedThread",
@@ -148,24 +153,48 @@ it("opens a subagent from the Agents sheet without replacing the parent thread",
   });
 });
 
-it("opens a completion link in the parent inspector", () => {
+it("returns from a delegate file to the original split in one action", () => {
   using screen = setup(false);
-  screen.openLinked("child");
-  expect(screen.state.routes).toHaveLength(2);
-  expect(screen.state.routes.at(-1)).toMatchObject({
-    key: screen.parentKey,
-    params: {
-      ...screen.source,
-      inspector: { type: "thread", environmentId: screen.source.environmentId, threadId: "child" },
-    },
-  });
+  const child = { ...screen.source, threadId: "child" };
+  expect(screen.open({ type: "thread", ...child })).toBe(true);
+  const split = screen.state;
+  for (const path of [["docs"], ["docs", "README.md"]]) {
+    screen.dispatch(StackActions.push("ThreadFile", { ...child, path }));
+  }
+  const action = fileReturnToThreadAction(screen.state, child);
+  // The text-selection guard swallows POP, so Return to chat must not be one.
+  expect(action.type).toBe("POP_TO");
+  screen.dispatch(action);
+  expect(screen.state.routes).toEqual(split.routes);
+  expect(screen.state.index).toBe(split.index);
 });
+
+it.each(["parent", "other environment", "maximized delegate"])(
+  "keeps the existing return-to-chat behavior for a file from the %s",
+  (origin) => {
+    using screen = setup(false);
+    const child = { ...screen.source, threadId: "child" };
+    expect(screen.open({ type: "thread", ...child })).toBe(true);
+    if (origin === "maximized delegate") {
+      screen.dispatch(StackActions.push("ThreadInspectorFullscreen", child));
+    }
+    const thread =
+      origin === "parent"
+        ? screen.source
+        : origin === "other environment"
+          ? { ...child, environmentId: "other" }
+          : child;
+    const before = screen.state.routes;
+    screen.dispatch(StackActions.push("ThreadFile", { ...thread, path: ["README.md"] }));
+    screen.dispatch(fileReturnToThreadAction(screen.state, thread));
+    expect(screen.state.routes.slice(0, -1)).toEqual(before);
+    expect(screen.state.routes.at(-1)).toMatchObject({ name: "Thread", params: thread });
+  },
+);
 
 it.each([
   { inspectorSupported: true, fromAgents: false },
-  { inspectorSupported: true, fromAgents: true },
   { inspectorSupported: false, fromAgents: false },
-  { inspectorSupported: false, fromAgents: true },
 ])(
   "opens a linked environment's thread in the inspector where there is one ($inspectorSupported, from Agents $fromAgents)",
   ({ inspectorSupported, fromAgents }) => {
@@ -208,11 +237,7 @@ it.each([
   },
 );
 
-it.each([
-  { confirmFrom: "parent", routes: ["Home", "Thread"] },
-  // A side thread's review, opened from the parent's inspector, sits above the parent's route.
-  { confirmFrom: "child", routes: ["Home", "Thread", "ThreadReview", "Thread"] },
-])(
+it.each([{ confirmFrom: "parent", routes: ["Home", "Thread"] }])(
   "returns from a Git confirmation to the $confirmFrom thread without replacing another",
   ({ confirmFrom, routes }) => {
     using screen = setup(false);

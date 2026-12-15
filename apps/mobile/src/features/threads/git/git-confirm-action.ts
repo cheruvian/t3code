@@ -20,7 +20,9 @@ export function canRunConfirmedGitAction(input: {
   readonly expectedBranch: string;
   readonly expectedCwd: string;
   readonly currentCwd: string | null;
-  readonly status: VcsStatusAccumulatedResult | null;
+  readonly status: (Pick<VcsStatusAccumulatedResult, "isRepo" | "refName"> & {
+    readonly remoteStatusKnown?: boolean | undefined;
+  }) | null;
 }): boolean {
   return (
     input.confirmAction !== null &&
@@ -28,7 +30,7 @@ export function canRunConfirmedGitAction(input: {
     input.expectedCwd.trim().length > 0 &&
     input.currentCwd?.trim() === input.expectedCwd.trim() &&
     input.status?.isRepo === true &&
-    input.status.remoteStatusKnown &&
+    input.status.remoteStatusKnown === true &&
     input.status.refName === input.expectedBranch
   );
 }

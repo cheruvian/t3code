@@ -20,6 +20,8 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -271,6 +273,7 @@ const makeTestRelay = Effect.fnUntraced(function* (
           deletedAt: null,
         }),
     }),
+    Effect.provide(FetchHttpClient.layer),
     Effect.provideService(FetchHttpClient.Fetch, fetch),
     Effect.provide(NodeCrypto.layer),
   );
@@ -411,7 +414,7 @@ describe("AgentAwarenessRelay", () => {
       }
       yield* TestClock.adjust("1 minute");
       yield* relay.drain;
-      assert.equal(publications.length, 12);
+      assert.equal(publications.length, 14);
     }),
   );
 
@@ -538,7 +541,7 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-  it.effect("bounds retry attempts and resets the budget for a newer update", () =>
+  it.effect("slows retries to once per minute and resets the delay for a newer update", () =>
     Effect.gen(function* () {
       const { relay, currentShell, shellReads, publications } = yield* makeTestRelay({
         respond: () => new Response("relay unavailable", { status: 503 }),
@@ -556,14 +559,14 @@ describe("AgentAwarenessRelay", () => {
       }
       yield* TestClock.adjust("1 minute");
       yield* relay.drain;
-      assert.equal(publications.length, 6);
-      assert.equal(shellReads.length, 6);
+      assert.equal(publications.length, 7);
+      assert.equal(shellReads.length, 7);
       yield* Ref.set(currentShell, shell({ title: "New update" }));
       yield* relay.publishThread(THREAD_ID);
       yield* TestClock.adjust("1 second");
       yield* relay.drain;
-      assert.equal(publications.length, 8);
-      assert.equal(publications[7]?.state?.threadTitle, "New update");
+      assert.equal(publications.length, 9);
+      assert.equal(publications[8]?.state?.threadTitle, "New update");
     }),
   );
 
@@ -599,7 +602,7 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-  it.effect("does not reset an exhausted retry budget for old confirmation timers", () =>
+  it.effect("keeps the steady retry interval across old confirmation timers", () =>
     Effect.gen(function* () {
       let unavailable = false;
       const { relay, currentShell, shellReads, publications } = yield* makeTestRelay({
@@ -633,8 +636,8 @@ describe("AgentAwarenessRelay", () => {
       const reads = shellReads.length;
       yield* TestClock.adjust("1 minute");
       yield* relay.drain;
-      assert.equal(publications.length, attempts);
-      assert.equal(shellReads.length, reads);
+      assert.equal(publications.length, attempts + 1);
+      assert.equal(shellReads.length, reads + 1);
     }),
   );
 
@@ -865,7 +868,10 @@ describe("AgentAwarenessRelay", () => {
         publications.map((publication) => publication.state?.phase),
         ["running", "completed"],
       );
-    }).pipe(Effect.scoped, Effect.provide(ProjectionStore.layerMemory)),
+    }).pipe(Effect.scoped, Effect.provide(ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provide(SqlitePersistence.layerMemory),
+    ))),
   );
 });
 

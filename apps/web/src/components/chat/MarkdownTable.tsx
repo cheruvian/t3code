@@ -78,8 +78,8 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
     onError: (cause, format) =>
       reportMarkdownActionFailure({ operation: "copy-table", format }, cause),
   });
-  const expandLabel = expanded ? gt("Collapse table cells") : gt("Expand table cells");
-  const copyLabel = copied ? gt("Copied") : gt("Copy table");
+  const expandLabel = expanded ? gt`Collapse table cells` : gt`Expand table cells`;
+  const copyLabel = copied ? gt`Copied` : gt`Copy table`;
   // Insecure origins (plain http over a LAN or tailnet) have no async clipboard for images.
   const canCopyPng =
     typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function";

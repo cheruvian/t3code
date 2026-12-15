@@ -12,6 +12,10 @@ import { use, useMemo, useContext } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "./atom-registry";
+import {
+  observePullRequestSummary,
+  useReconciledThreadPullRequests,
+} from "./pull-request-observations";
 import { serverEnvironment } from "./server";
 import { environmentThreadShells } from "./threads";
 import { useEnvironmentQuery } from "./query";
@@ -50,7 +54,8 @@ const pullRequestSummaryAtom = createLinkedPullRequestSummaryAtomFamily(
   connectionAtomRuntime,
   undefined,
   ({ environmentId, input }, summary, registry) =>
-    Effect.sync(() =>
+    Effect.sync(() => {
+      observePullRequestSummary(registry, environmentId, summary);
       registry.update(pullRequestSnapshotsAtom, (current) =>
         rememberBounded(
           current,
@@ -58,8 +63,8 @@ const pullRequestSummaryAtom = createLinkedPullRequestSummaryAtomFamily(
           summary,
           MAX_PULL_REQUEST_SNAPSHOTS,
         ),
-      ),
-    ),
+      );
+    }),
 );
 
 export { type ThreadPr, type ThreadPrPresentation } from "./thread-pr-presentation";
@@ -79,47 +84,48 @@ export function withKnownPullRequestSummary<
   return initialSummary === undefined ? params : { ...params, initialSummary };
 }
 
-/**
- * Linked PRs use server snapshots. Branch fallback and legacy references share
- * a live summary request across visible rows in the same environment.
- */
-export function useThreadPr(
-  thread: EnvironmentThreadShell,
-  enabled = true,
-): ThreadPrPresentation | null {
+const EMPTY_PULL_REQUESTS: ReadonlyArray<never> = [];
+const NO_SERVER_CONFIG_ATOM = Atom.make<null>(null);
+
+export function useThreadPr(thread: EnvironmentThreadShell | null, enabled = true): ThreadPrPresentation | null {
   const visible = useContext(ThreadPrVisibilityContext) && enabled;
   const demand = use(ThreadPrDemandContext);
   const resolve = useMessages();
   const capabilities = useAtomValue(
-    serverEnvironment.configValueAtom(thread.environmentId),
+    thread === null
+      ? NO_SERVER_CONFIG_ATOM
+      : serverEnvironment.configValueAtom(thread.environmentId),
     (config) => config?.environment.capabilities,
+  );
+  const pullRequests = useReconciledThreadPullRequests(
+    thread?.environmentId ?? null,
+    thread?.pullRequests ?? EMPTY_PULL_REQUESTS,
   );
   const { linkedPresentation, pullRequestRef } = useMemo(
     () =>
-      resolveThreadPrSource(
-        {
-          pullRequests: thread.pullRequests,
-          linkedPullRequest: thread.linkedPullRequest,
-          branchPullRequest: thread.branchPullRequest,
-        },
-        capabilities,
-        resolve,
-      ),
-    [
-      thread.pullRequests,
-      thread.linkedPullRequest,
-      thread.branchPullRequest,
-      capabilities,
-      resolve,
-    ],
+      thread === null
+        ? { linkedPresentation: null, pullRequestRef: null }
+        : resolveThreadPrSource(
+            {
+              pullRequests,
+              linkedPullRequest: thread.linkedPullRequest,
+              branchPullRequest: thread.branchPullRequest,
+            },
+            capabilities,
+            resolve,
+          ),
+    [pullRequests, thread, capabilities, resolve],
   );
-  const key = pullRequestRef === null ? null : snapshotKey(thread.environmentId, pullRequestRef);
+  const key =
+    thread === null || pullRequestRef === null
+      ? null
+      : snapshotKey(thread.environmentId, pullRequestRef);
   // Select this row's entry so answers for other pull requests do not re-render it.
   const snapshot = useAtomValue(pullRequestSnapshotsAtom, (current) =>
     key === null ? undefined : current.get(key),
   );
   const pullRequestSummary = useEnvironmentQuery(
-    pullRequestRef === null || !visible || !demand
+    thread === null || pullRequestRef === null || !visible || !demand
       ? null
       : pullRequestSummaryAtom({
           environmentId: thread.environmentId,
@@ -130,7 +136,8 @@ export function useThreadPr(
           },
         }),
   );
-  const summary = pullRequestRef === null ? undefined : (pullRequestSummary.data ?? snapshot);
+  const summary =
+    thread === null || pullRequestRef === null ? undefined : (pullRequestSummary.data ?? snapshot);
   // Rows pass `pr` into callbacks; a fresh object per render would invalidate them.
   const summaryPresentation =
     summary === undefined

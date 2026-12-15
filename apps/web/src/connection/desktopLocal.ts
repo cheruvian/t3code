@@ -22,10 +22,11 @@ export function desktopLocalBackendId(target: ConnectionTarget): string | null {
     : null;
 }
 
-export type DesktopSecondaryBootstrapsRead =
+export type DesktopBootstrapsRead =
   | {
       readonly _tag: "Success";
-      readonly bootstraps: ReadonlyArray<DesktopEnvironmentBootstrap>;
+      readonly primary: DesktopEnvironmentBootstrap | null;
+      readonly secondaries: ReadonlyArray<DesktopEnvironmentBootstrap>;
     }
   | {
       readonly _tag: "Failure";
@@ -33,7 +34,7 @@ export type DesktopSecondaryBootstrapsRead =
     };
 
 export interface DesktopSecondaryBootstrapsReader {
-  readonly refresh: () => Promise<DesktopSecondaryBootstrapsRead>;
+  readonly refresh: () => Promise<DesktopBootstrapsRead>;
   readonly readSnapshot: () => ReadonlyArray<DesktopEnvironmentBootstrap>;
   readonly readAllSnapshot: () => ReadonlyArray<DesktopEnvironmentBootstrap>;
 }
@@ -52,15 +53,16 @@ export function createDesktopSecondaryBootstrapsReader(
 
   let allBootstraps: ReadonlyArray<DesktopEnvironmentBootstrap> = [];
 
-  const refresh = async (): Promise<DesktopSecondaryBootstrapsRead> => {
+  const refresh = async (): Promise<DesktopBootstrapsRead> => {
     const bridge = resolveBridge();
     if (bridge === undefined) {
       allBootstraps = [];
       if (snapshot.length > 0) snapshot = [];
-      return { _tag: "Success", bootstraps: snapshot };
+      return { _tag: "Success", primary: null, secondaries: snapshot };
     }
     try {
       allBootstraps = await bridge.getLocalEnvironmentBootstraps();
+      const primary = allBootstraps.find((entry) => entry.id === PRIMARY_LOCAL_ENVIRONMENT_ID) ?? null;
       const next = allBootstraps.filter((entry) => entry.id !== PRIMARY_LOCAL_ENVIRONMENT_ID);
       if (
         next.length !== snapshot.length ||
@@ -79,7 +81,7 @@ export function createDesktopSecondaryBootstrapsReader(
       ) {
         snapshot = next;
       }
-      return { _tag: "Success", bootstraps: snapshot };
+      return { _tag: "Success", primary, secondaries: snapshot };
     } catch (cause) {
       return { _tag: "Failure", cause };
     }
@@ -97,7 +99,7 @@ const desktopSecondaryBootstrapsReader = createDesktopSecondaryBootstrapsReader(
 );
 
 /** Read the topology while preserving failures for platform cache policy. */
-export function refreshDesktopSecondaryBootstraps(): Promise<DesktopSecondaryBootstrapsRead> {
+export function refreshDesktopSecondaryBootstraps(): Promise<DesktopBootstrapsRead> {
   return desktopSecondaryBootstrapsReader.refresh();
 }
 

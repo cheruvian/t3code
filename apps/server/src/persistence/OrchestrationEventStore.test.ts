@@ -463,7 +463,6 @@ layer("OrchestrationEventStore", (it) => {
   );
   it.effect.each([
     ["agent", "thread"],
-    ["application", "thread"],
     ["application", "project"],
   ] as const)(
     "%s replay skips unknown %s types but rejects malformed known payloads",

@@ -46,6 +46,7 @@ import {
   buildBoundedThreadProjection,
   decodeThreadHistoryCursor,
   selectHistoryPageFromCursor,
+  OLDER_THREAD_HISTORY_PAGE_POLICY,
   THREAD_HISTORY_PAGE_POLICY,
 } from "./threadHistoryPaging.ts";
 
@@ -398,25 +399,25 @@ const commandReadsSkipSettledLeafNodes = Effect.gen(function* () {
   );
 });
 
-it.effect("memory command reads skip finished leaf nodes of finished runs", () =>
-  commandReadsSkipSettledLeafNodes.pipe(Effect.provide(ProjectionStore.layerMemory)),
+it.effect("SQLite command reads skip finished leaf nodes of finished runs", () =>
+  commandReadsSkipSettledLeafNodes.pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-it.effect("memory worktree path lookup reads only active threads", () =>
-  threadWorktreePathsReadActiveThreads.pipe(Effect.provide(ProjectionStore.layerMemory)),
+it.effect("SQLite worktree path lookup reads only active threads", () =>
+  threadWorktreePathsReadActiveThreads.pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-it.effect("memory projection keeps restart-cancelled work through a stale run.updated", () =>
-  restartCancelledWorkSurvivesStaleRunUpdate.pipe(Effect.provide(ProjectionStore.layerMemory)),
+it.effect("SQLite projection keeps restart-cancelled work through a stale run.updated", () =>
+  restartCancelledWorkSurvivesStaleRunUpdate.pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-it.effect("memory recovery selection ignores unfinished items from rolled-back runs", () =>
+it.effect("SQLite recovery selection ignores unfinished items from rolled-back runs", () =>
   Effect.gen(function* () {
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const threadId = yield* addRolledBackRecoveryCandidate("memory-recovery-candidates");
 
     assert.notInclude(yield* projectionStore.getRecoveryThreadIds("runtime"), threadId);
-  }).pipe(Effect.provide(ProjectionStore.layerMemory)),
+  }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
 const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
@@ -463,8 +464,8 @@ const runlessNativeSubagentNeedsRecovery = Effect.gen(function* () {
   }
 });
 
-it.effect("memory recovery selects unfinished runless native subagents", () =>
-  runlessNativeSubagentNeedsRecovery.pipe(Effect.provide(ProjectionStore.layerMemory)),
+it.effect("SQLite recovery selects unfinished runless native subagents", () =>
+  runlessNativeSubagentNeedsRecovery.pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
 // Project A holds an active thread, an archived thread and a fork of a run in
@@ -611,10 +612,10 @@ const assertProjectScopedShells = Effect.fn("assertProjectScopedShells")(functio
   return { projectId, activeThreadId, forkThreadId, otherThreadId };
 });
 
-it.effect("memory shell snapshots scope to one project", () =>
+it.effect("SQLite shell snapshots scope to one project", () =>
   assertProjectScopedShells("memory-project-shell").pipe(
     Effect.asVoid,
-    Effect.provide(ProjectionStore.layerMemory),
+    Effect.provide(Layer.fresh(layerTest)),
   ),
 );
 
@@ -725,7 +726,7 @@ it.effect("keeps the first message owner and role through SQL replay", () =>
 );
 
 it.effect("keeps the first message owner and role in memory", () =>
-  assertMessageOwnership(() => Effect.void).pipe(Effect.provide(ProjectionStore.layerMemory)),
+  assertMessageOwnership(() => Effect.void).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
 const assertOwnedEntityBindings = <E, R>(
@@ -871,10 +872,10 @@ it.effect("keeps plan, request and item owners through conflicting events and SQ
 );
 
 it.effect("keeps plan, request and item owners in memory", () =>
-  assertOwnedEntityBindings(() => Effect.void).pipe(Effect.provide(ProjectionStore.layerMemory)),
+  assertOwnedEntityBindings(() => Effect.void).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-it.effect.each(["sql", "memory"] as const)(
+it.effect.each(["sql"] as const)(
   "publishes the surviving assistant identity without message bodies (%s)",
   (mode) =>
     Effect.gen(function* () {
@@ -919,7 +920,7 @@ it.effect.each(["sql", "memory"] as const)(
         assert.isNull(shell!.latestVisibleMessage);
         assert.notInclude(JSON.stringify(shell), "Private reply body");
       }
-    }).pipe(Effect.provide(mode === "sql" ? Layer.fresh(layerTest) : ProjectionStore.layerMemory)),
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
 it.effect("projects assistant and tool progress without reading thread-wide summary history", () =>
@@ -972,7 +973,7 @@ it.effect("projects assistant and tool progress without reading thread-wide summ
   }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
-it.effect.each(["sql", "memory"] as const)(
+it.effect.each(["sql"] as const)(
   "derives shell activity and pending work only from surviving run owners (%s)",
   (mode) =>
     Effect.gen(function* () {
@@ -1079,7 +1080,7 @@ it.effect.each(["sql", "memory"] as const)(
       assert.equal((yield* store.getThreadProjection(threadId)).messages.length, 2);
       const candidate = (yield* store.getSettlementCandidates(threadId))[0];
       assert.deepEqual(candidate?.latestUserMessageAt, now);
-    }).pipe(Effect.provide(mode === "sql" ? Layer.fresh(layerTest) : ProjectionStore.layerMemory)),
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
 );
 
 it.layer(layerTest)("ProjectionStoreV2", (it) => {
@@ -1337,19 +1338,8 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       let cursor = bounded.historyCursor;
       for (let pages = 0; cursor !== null; pages += 1) {
         assert.isBelow(pages, 100);
-        const anchor = decodeThreadHistoryCursor(cursor!);
-        const snapshot = yield* projectionStore.getThreadSnapshotWindow(threadId, {
-          rowLimit: 77,
-          userTurnLimit: 20,
-          anchorItemId: TurnItemId.make(anchor.si),
-          anchorThreadId: ThreadId.make(anchor.st),
-        });
-        const page = selectHistoryPageFromCursor({
-          items: snapshot.projection.visibleTurnItems,
-          cursor: cursor!,
-          snapshotSequence: 0,
-        });
-        assert.isAtMost(page.items.length, 500);
+        const page = yield* projectionStore.getThreadHistoryPage(threadId, cursor);
+        assert.isAtMost(page.items.length, OLDER_THREAD_HISTORY_PAGE_POLICY.maxTurnItems!);
         assert.isAbove(page.items.length, 0);
         loaded.unshift(...page.items.map((row) => String(row.sourceItemId)));
         cursor = page.nextCursor;
@@ -1531,20 +1521,9 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
       let cursor = bounded.historyCursor;
       for (let pages = 0; cursor !== null; pages += 1) {
         assert.isBelow(pages, 100);
-        const anchor = decodeThreadHistoryCursor(cursor);
-        const snapshot = yield* projectionStore.getThreadSnapshotWindow(threadId, {
-          rowLimit: 77,
-          userTurnLimit: 20,
-          anchorItemId: TurnItemId.make(anchor.si),
-          anchorThreadId: ThreadId.make(anchor.st),
-        });
-        // Older windows stay bounded too.
-        assert.isAtMost(snapshot.projection.turnItems.length, 502);
-        const page = selectHistoryPageFromCursor({
-          items: snapshot.projection.visibleTurnItems,
-          cursor,
-          snapshotSequence: 0,
-        });
+        const page = yield* projectionStore.getThreadHistoryPage(threadId, cursor);
+        assert.isAtMost(page.items.length, OLDER_THREAD_HISTORY_PAGE_POLICY.maxTurnItems!);
+        assert.isAbove(page.items.length, 0);
         loaded.unshift(...page.items.map((row) => String(row.sourceItemId)));
         cursor = page.nextCursor;
       }

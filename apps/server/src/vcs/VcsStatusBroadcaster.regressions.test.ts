@@ -102,6 +102,8 @@ function layerTestFor(
     Layer.provide(layerBackgroundPolicy(() => state.backgroundWorkEnabled !== false)),
     Layer.provide(
       Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
         currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
         headPath: () => Effect.succeed(null),
         repositoryRoot: () => Effect.sync(() => (state.currentLocalStatus.isRepo ? "/repo" : null)),
@@ -550,6 +552,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => baseLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () => Effect.sync(() => (baseLocalStatus.isRepo ? "/repo" : null)),
@@ -709,6 +713,8 @@ describe("VcsStatusBroadcaster", () => {
         Layer.provide(layerBackgroundPolicy(() => true)),
         Layer.provide(
           Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
             currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
             headPath: () => Effect.succeed(null),
             repositoryRoot: () =>
@@ -921,6 +927,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -1026,6 +1034,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -1124,6 +1134,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => baseLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () => Effect.sync(() => (baseLocalStatus.isRepo ? "/repo" : null)),
@@ -1269,6 +1281,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -1444,6 +1458,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -1558,6 +1574,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -1673,6 +1691,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -1878,6 +1898,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -2135,6 +2157,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => false)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -2185,6 +2209,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => baseLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () => Effect.sync(() => (baseLocalStatus.isRepo ? "/repo" : null)),
@@ -2243,6 +2269,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -2350,6 +2378,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => state.currentLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () =>
@@ -2446,6 +2476,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => baseLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () => Effect.sync(() => (baseLocalStatus.isRepo ? "/repo" : null)),
@@ -2557,6 +2589,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => baseLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () => Effect.sync(() => (baseLocalStatus.isRepo ? "/repo" : null)),
@@ -2669,6 +2703,8 @@ describe("VcsStatusBroadcaster", () => {
       Layer.provide(layerBackgroundPolicy(() => true)),
       Layer.provide(
         Layer.mock(GitWorkflowService.GitWorkflowService)({
+          readStatusRefreshRefs: () => Effect.succeed(null),
+          readStatusPoll: () => Effect.succeed(null),
           currentBranch: () => Effect.sync(() => baseLocalStatus.refName),
           headPath: () => Effect.succeed(null),
           repositoryRoot: () => Effect.sync(() => (baseLocalStatus.isRepo ? "/repo" : null)),

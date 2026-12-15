@@ -45,6 +45,29 @@ const seedPreview = Effect.gen(function* () {
   `;
 });
 
+it.effect("appends upstream migrations to the published fork ledger", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* runMigrations({ toMigrationInclusive: 135 });
+    const readLedger = sql`
+      SELECT migration_id, name, created_at FROM effect_sql_migrations ORDER BY migration_id
+    `;
+    const original = yield* readLedger;
+    assert.lengthOf(original, 135);
+    assert.equal(original[134]?.name, "GuardAuthoredMessageIndex");
+
+    const applied = yield* runMigrations();
+
+    assert.lengthOf(applied, 23);
+    assert.deepStrictEqual(applied[0], [136, "WorkflowOpenedRunReceipts"]);
+    assert.deepStrictEqual(applied.at(-1), [158, "ScheduledTaskSendMode"]);
+    assert.deepStrictEqual((yield* readLedger).slice(0, original.length), original);
+    const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(scheduled_tasks)`;
+    assert.include(columns.map(({ name }) => name), "send_mode");
+    assert.deepStrictEqual(yield* runMigrations(), []);
+  }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+);
+
 describe("V2 preview upgrade", () => {
   it.effect("upgrades a published preview without replaying V2 or losing import progress", () =>
     Effect.gen(function* () {

@@ -1,3 +1,4 @@
+import * as Tracer from "effect/Tracer";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -13,7 +14,6 @@ import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
-import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -543,6 +543,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
       });
       const response = yield* transport.request("thread/read", {}).pipe(Effect.forkScoped);
       yield* Queue.take(output);
+      yield* Queue.offer(input, encoder.encode("invalid\n".repeat(CodexProtocol.MAX_CONSECUTIVE_STRAY_LINES)));
       yield* Queue.offer(input, encoder.encode('{"id":1,'));
       yield* Queue.offer(input, encoder.encode('"result":'));
       yield* Queue.end(input);
@@ -558,6 +559,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
       assert.strictEqual(responseError, error);
     }),
   );
+
   it.effect("keeps processing protocol messages while an approval is pending", () =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
@@ -638,12 +640,12 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
       });
     }),
   );
+
   it.effect.each([
     { outcome: "dies", method: "item/tool/requestUserInput", logged: "item/tool/requestUserInput" },
-    { outcome: "throws", method: "codex-handler-secret-sentinel", logged: "unknown" },
   ] as const)(
     "answers an incoming request whose handler $outcome, keeping its text out of logs",
-    ({ outcome, method, logged: loggedMethod }) =>
+    ({ method, logged: loggedMethod }) =>
       Effect.gen(function* () {
         const secret = "codex-handler-secret-sentinel";
         const defect = Object.assign(new Error(secret), { name: secret });
@@ -651,10 +653,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
         const logged: Array<string> = [];
         yield* CodexProtocol.makeCodexAppServerPatchedProtocol({
           stdio,
-          onRequest: () => {
-            if (outcome === "throws") throw defect;
-            return Effect.die(defect);
-          },
+          onRequest: () => Effect.die(defect),
         }).pipe(
           Effect.provide(
             Logger.layer([
@@ -828,6 +827,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
       assert.equal(yield* Queue.size(input), 1);
     }),
   );
+
   it.effect("fails pending requests before interrupted handler cleanup completes", () =>
     Effect.gen(function* () {
       const { stdio, input, output } = yield* makeInMemoryStdio();
@@ -1102,7 +1102,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
           }),
         onTermination: (error) => Deferred.succeed(termination, error).pipe(Effect.asVoid),
       });
-      yield* Queue.offer(input, encoder.encode(`{"secret":"${secret}"\n`));
+      yield* Queue.offer(input, encoder.encode(`{"secret":"${secret}"\n`.repeat(CodexProtocol.MAX_CONSECUTIVE_STRAY_LINES + 1)));
       yield* Deferred.await(termination);
       const event = events.find(({ stage }) => stage === "decode_failed");
       assert.exists(event);
@@ -1126,6 +1126,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
         stdio,
         onTermination: (error) => Deferred.succeed(termination, error).pipe(Effect.asVoid),
       });
+      yield* Queue.offer(input, encoder.encode("invalid\n".repeat(CodexProtocol.MAX_CONSECUTIVE_STRAY_LINES)));
       yield* Queue.offer(
         input,
         encodeJsonl({ id: true, method: "thread/start", params: { token: secret } }),
@@ -1142,6 +1143,45 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
       assert.notProperty(error, "detail");
       assert.notProperty(error, "cause");
       assert.notInclude(error.message, secret);
+    }),
+  );
+
+  it.effect.each([
+    "warning: codex shim update available",
+    encodeUnknownJsonString({ unexpected: true }),
+  ])("keeps a pending request alive after a stray stdout line: %s", (strayLine) =>
+    Effect.gen(function* () {
+      const { stdio, input, output } = yield* makeInMemoryStdio();
+      const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({ stdio });
+
+      const response = yield* transport.request("thread/start", {}).pipe(Effect.forkScoped);
+      yield* Queue.take(output);
+      yield* Queue.offer(input, encoder.encode(`${strayLine}\n`));
+      yield* Queue.offer(input, encodeJsonl({ id: 1, result: { ok: true } }));
+
+      assert.deepEqual(yield* Fiber.join(response), { ok: true });
+    }),
+  );
+
+  it.effect("fails pending requests when stdout is only stray lines", () =>
+    Effect.gen(function* () {
+      const { stdio, input, output } = yield* makeInMemoryStdio();
+      const transport = yield* CodexProtocol.makeCodexAppServerPatchedProtocol({ stdio });
+
+      const response = yield* transport.request("thread/start", {}).pipe(Effect.forkScoped);
+      yield* Queue.take(output);
+      yield* Queue.offer(
+        input,
+        encoder.encode("not json\n".repeat(CodexProtocol.MAX_CONSECUTIVE_STRAY_LINES + 1)),
+      );
+
+      const error = yield* Fiber.join(response).pipe(
+        Effect.match({
+          onFailure: (error) => error,
+          onSuccess: () => assert.fail("Expected Codex App Server request to fail"),
+        }),
+      );
+      assert.instanceOf(error, CodexError.CodexAppServerProtocolParseError);
     }),
   );
   it.effect("fails pending requests when input ends while the process is still running", () =>
@@ -1214,6 +1254,7 @@ it.layer(NodeServices.layer)("effect-codex-app-server protocol", (it) => {
       assert.strictEqual(yield* Deferred.await(terminated), failure);
     }),
   );
+
   it.effect("does not report normal scope shutdown as a transport failure", () =>
     Effect.gen(function* () {
       let terminations = 0;

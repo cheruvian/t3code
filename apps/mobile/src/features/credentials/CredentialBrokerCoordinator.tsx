@@ -123,7 +123,7 @@ function EnvironmentBroker({
     setError(
       outcome._tag === "Failure"
         ? (credentialBrokerActionError(outcome.cause) ??
-            gt("Could not reach Credential access. Check your connection and permissions."))
+            gt`Could not reach Credential access. Check your connection and permissions.`)
         : undefined,
     );
   };
@@ -230,7 +230,7 @@ function EnvironmentBroker({
       {failure && (
         <Toast
           tone="danger"
-          message={gt("The request failed.")}
+          message={gt`The request failed.`}
           description={failure.error ? `${failure.site} · ${failure.error}` : failure.site}
           onDismiss={() => setFailure(undefined)}
         />
@@ -281,7 +281,7 @@ function EnvironmentBroker({
                   value === "requests"
                     ? "Requests"
                     : value === "accounts"
-                      ? gt("Vaults")
+                      ? gt`Vaults`
                       : "Saved approvals"
                 }
                 onPress={() => setSelectedTab(value)}
@@ -446,9 +446,9 @@ function VaultManager({
   return (
     <View className="gap-3">
       <View className="flex-row gap-2">
-        <Button label={gt("Add vault")} disabled={disabled} onPress={() => setSelected("add")} />
+        <Button label={gt`Add vault`} disabled={disabled} onPress={() => setSelected("add")} />
         <Button
-          label={gt("Find vaults")}
+          label={gt`Find vaults`}
           tone="text"
           disabled={disabled}
           onPress={() => void act({ type: "discoverProfiles" })}
@@ -464,15 +464,15 @@ function VaultManager({
             <Text className="text-sm font-t3-semibold text-foreground">{profile.name}</Text>
             <View className="flex-row flex-wrap gap-2">
               {profile.status === "ready" ? (
-                <Text className="text-sm text-foreground-muted">{gt("Unlocked")}</Text>
+                <Text className="text-sm text-foreground-muted">{gt`Unlocked`}</Text>
               ) : (
                 <Button
                   label={
                     profile.status === "queued"
-                      ? gt("Queued")
+                      ? gt`Queued`
                       : busy
-                        ? gt("Unlocking…")
-                        : gt("Unlock vault")
+                        ? gt`Unlocking…`
+                        : gt`Unlock vault`
                   }
                   disabled={disabled || busy}
                   onPress={() => setSelected(profile.directory)}
@@ -480,7 +480,7 @@ function VaultManager({
               )}
               {profile.saved && (
                 <Button
-                  label={gt("Forget")}
+                  label={gt`Forget`}
                   tone="text"
                   disabled={disabled || busy}
                   onPress={() => void act({ type: "forgetProfile", directory: profile.directory })}
@@ -512,9 +512,7 @@ function VaultManager({
         />
       )}
       <Text className="text-xs text-foreground-muted">
-        {gt(
-          "Vaults unlock one at a time. You can enter another vault’s password while an unlock is running.",
-        )}
+        {gt`Vaults unlock one at a time. You can enter another vault’s password while an unlock is running.`}
       </Text>
     </View>
   );
@@ -539,7 +537,7 @@ function VaultPasswordForm({
   return (
     <View className="gap-3 rounded-xl border border-border p-3">
       <Text className="text-sm font-t3-semibold text-foreground">
-        {entry ? gt("Unlock {vault}", { vault: entry.name }) : gt("Add vault")}
+        {entry ? gt`Unlock ${{ vault: entry.name }}` : gt`Add vault`}
       </Text>
       {!entry && (
         <>
@@ -548,8 +546,8 @@ function VaultPasswordForm({
             onChangeText={setName}
             editable={!disabled}
             maxLength={320}
-            accessibilityLabel={gt("Vault name")}
-            placeholder={gt("Vault name")}
+            accessibilityLabel={gt`Vault name`}
+            placeholder={gt`Vault name`}
             className="rounded-xl border border-border bg-card px-4 py-3 text-foreground"
           />
           <TextInput
@@ -558,12 +556,12 @@ function VaultPasswordForm({
             editable={!disabled}
             autoCapitalize="none"
             autoCorrect={false}
-            accessibilityLabel={gt("CLI profile directory (blank for default)")}
-            placeholder={gt("CLI profile directory (blank for default)")}
+            accessibilityLabel={gt`CLI profile directory (blank for default)`}
+            placeholder={gt`CLI profile directory (blank for default)`}
             className="rounded-xl border border-border bg-card px-4 py-3 text-foreground"
           />
           <Button
-            label={gt("Bitwarden CLI location")}
+            label={gt`Bitwarden CLI location`}
             tone="text"
             onPress={() => setAdvanced(!advanced)}
           />
@@ -574,13 +572,13 @@ function VaultPasswordForm({
               editable={!disabled}
               autoCapitalize="none"
               autoCorrect={false}
-              accessibilityLabel={gt("Bitwarden CLI executable")}
+              accessibilityLabel={gt`Bitwarden CLI executable`}
               className="rounded-xl border border-border bg-card px-4 py-3 text-foreground"
             />
           )}
         </>
       )}
-      <Text className="text-sm text-foreground">{gt("Bitwarden master password")}</Text>
+      <Text className="text-sm text-foreground">{gt`Bitwarden master password`}</Text>
       <TextInput
         secureTextEntry
         autoComplete="off"
@@ -588,12 +586,12 @@ function VaultPasswordForm({
         onChangeText={setPassword}
         editable={!disabled}
         maxLength={4096}
-        accessibilityLabel={gt("Bitwarden master password")}
+        accessibilityLabel={gt`Bitwarden master password`}
         className="rounded-xl border border-border bg-card px-4 py-3 text-foreground"
       />
       <View className="flex-row gap-2">
         <Button
-          label={entry ? gt("Unlock vault") : gt("Add and unlock")}
+          label={entry ? gt`Unlock vault` : gt`Add and unlock`}
           disabled={disabled || !password || (!entry && !name.trim())}
           onPress={() => {
             const value = password;
@@ -610,7 +608,7 @@ function VaultPasswordForm({
             });
           }}
         />
-        <Button label={gt("Cancel")} tone="text" onPress={cancel} />
+        <Button label={gt`Cancel`} tone="text" onPress={cancel} />
       </View>
     </View>
   );
@@ -722,7 +720,7 @@ function Approval({
       </View>
       {generated && (
         <View className="gap-2">
-          <Text className="font-medium text-foreground">{gt("Save to vault")}</Text>
+          <Text className="font-medium text-foreground">{gt`Save to vault`}</Text>
           {request.generateAccount ? (
             <Text className="text-foreground">{request.generateAccount}</Text>
           ) : (
@@ -740,47 +738,39 @@ function Approval({
           )}
           {request.generateAccount && !destinationReady && (
             <Text accessibilityRole="alert" className="text-danger">
-              {gt("Unlock the destination vault before approving.")}
+              {gt`Unlock the destination vault before approving.`}
             </Text>
           )}
           <Text className="text-xs text-foreground-muted">
-            {gt(
-              "Creates a new login with a generated password. Access applies to this operation only.",
-            )}
+            {gt`Creates a new login with a generated password. Access applies to this operation only.`}
           </Text>
         </View>
       )}
       {(request.accountFilter !== undefined || !!request.excludedAccounts?.length) && (
         <View className="gap-2 rounded-xl border border-border p-3">
           <Text className="font-t3-medium text-foreground">
-            {request.accountFiltersCleared ? gt("Account filters cleared") : gt("Account filters")}
+            {request.accountFiltersCleared ? gt`Account filters cleared` : gt`Account filters`}
           </Text>
           {!request.accountFiltersCleared && (
             <>
               {request.accountFilter !== undefined && (
                 <Text className="text-foreground">
-                  {gt("Only account: {account}", { account: request.accountFilter })}
+                  {gt`Only account: ${{ account: request.accountFilter }}`}
                 </Text>
               )}
               {!!request.excludedAccounts?.length && (
                 <Text className="text-foreground">
-                  {gt("Excluded accounts: {accounts}", {
-                    accounts: request.excludedAccounts.join(", "),
-                  })}
+                  {gt`Excluded accounts: ${{ accounts: request.excludedAccounts.join(", ") }}`}
                 </Text>
               )}
               <Text className="text-xs text-foreground-muted">
-                {gt(
-                  "Filters match exact, case-sensitive usernames or credential IDs, even when searching Bitwarden.",
-                )}
+                {gt`Filters match exact, case-sensitive usernames or credential IDs, even when searching Bitwarden.`}
               </Text>
             </>
           )}
           {request.accountFiltersCleared && (
             <Text className="text-xs text-foreground-muted">
-              {gt(
-                "Choose a saved credential, then approve access. This change applies only to this request.",
-              )}
+              {gt`Choose a saved credential, then approve access. This change applies only to this request.`}
             </Text>
           )}
           {request.canSearch && (
@@ -789,8 +779,8 @@ function Approval({
               disabled={unavailable || !!request.grantId}
               label={
                 request.accountFiltersCleared
-                  ? gt("Restore account filters")
-                  : gt("Clear account filters")
+                  ? gt`Restore account filters`
+                  : gt`Clear account filters`
               }
               onPress={() => {
                 setSelection(undefined);
@@ -834,7 +824,7 @@ function Approval({
             <View className="flex-row items-center justify-between gap-2">
               <Text className="font-t3-medium text-foreground">
                 {adding || generated
-                  ? gt("New login")
+                  ? gt`New login`
                   : request.field === "ssh"
                     ? "SSH key or login"
                     : request.field === "sshKey"
@@ -1010,7 +1000,7 @@ function Approval({
       {["pending", "searching", "awaiting_unlock"].includes(request.state) && (
         <View className="gap-3 border-t border-border pt-3">
           <Button
-            label={gt("Add a denial reason (optional)")}
+            label={gt`Add a denial reason (optional)`}
             tone="text"
             onPress={() => setShowDenialReason(!showDenialReason)}
           />
@@ -1020,21 +1010,21 @@ function Approval({
               onChangeText={setDenialMessage}
               maxLength={500}
               editable={!disabled && !submitting}
-              accessibilityLabel={gt("Denial reason")}
-              placeholder={gt("Sent to the agent. Do not include passwords.")}
+              accessibilityLabel={gt`Denial reason`}
+              placeholder={gt`Sent to the agent. Do not include passwords.`}
               className="rounded-xl border border-border bg-card px-4 py-3 text-foreground"
             />
           )}
           <View className="flex-row flex-wrap gap-2">
             {!generated && !["ssh", "sshKey"].includes(request.field) && (
               <Button
-                label={gt("No password exists")}
+                label={gt`No password exists`}
                 disabled={disabled || submitting}
                 onPress={() => void submit("deny", true)}
               />
             )}
             <Button
-              label={gt("Deny")}
+              label={gt`Deny`}
               tone="text"
               disabled={disabled || submitting}
               onPress={() => void submit("deny")}

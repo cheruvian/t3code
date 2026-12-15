@@ -1,4 +1,5 @@
 export * from "./baseSchemas.ts";
+export * from "./canonicalDigest.ts";
 export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
@@ -86,3 +87,5 @@ export * from "./credentialBroker.ts";
 export * from "./managedDeployment.ts";
 
 export * from "./webPush.ts";
+
+export * from "./readAloud.ts";

@@ -383,7 +383,7 @@ describe("EnvironmentThreads", () => {
             Option.isSome(state.data) && state.data.value.thread.title === "After late preview",
         );
         expect(after.assistantPreviews).toEqual([]);
-        yield* TestClock.adjust("10 seconds");
+        yield* TestClock.adjust("2 minutes");
         const saved = yield* Ref.get(h.savedThreads);
         expect(saved.at(-1)?.snapshotSequence).toBe(9);
         expect(saved.at(-1)?.projection.turnItems.find((item) => item.id === earlyItem.id)).toEqual(
@@ -659,7 +659,7 @@ describe("EnvironmentThreads", () => {
         yield* TestClock.adjust("1 second");
       }
       expect(yield* Ref.get(harness.savedThreads)).toHaveLength(1);
-      yield* TestClock.adjust("1 second");
+      yield* TestClock.adjust("2 minutes");
       expect((yield* Ref.get(harness.savedThreads)).map((saved) => saved.snapshotSequence)).toEqual(
         [1, 10],
       );
@@ -1106,7 +1106,7 @@ describe("EnvironmentThreads", () => {
           Option.isSome(value.data) &&
           value.data.value.thread.title === "Settled bounded",
       );
-      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.adjust("2 minutes");
       yield* Effect.yieldNow;
 
       const saved = (yield* Ref.get(harness.savedThreads)).at(-1);
@@ -1824,15 +1824,10 @@ describe("EnvironmentThreads", () => {
       expect(Option.getOrThrow(live.data).thread.title).toBe("Latest title");
 
       yield* Queue.offer(harness.wakeups, "application-active-probe");
-      yield* SubscriptionRef.changes(harness.subscriptionCount).pipe(
-        Stream.filter((count) => count >= 3),
-        Stream.runHead,
-      );
-      expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(3);
-
       yield* Queue.offer(harness.wakeups, "application-active-long");
+      yield* TestClock.adjust("1 second");
 
-      expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(3);
+      expect(yield* SubscriptionRef.get(harness.subscriptionCount)).toBe(2);
     }),
   );
 });

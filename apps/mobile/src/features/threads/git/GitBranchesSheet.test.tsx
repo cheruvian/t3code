@@ -63,6 +63,7 @@ vi.mock("../../../components/ui/ListChoiceRow", () => ({
   },
 }));
 vi.mock("../../../state/queries", () => ({
+  usePaginatedBranches: () => ({ data: null, refs: [], isPending: false }),
   useMobileGitStatus: () => ({
     target: { input: { cwd: "/repo" } },
     data: state.refName === null ? undefined : { refName: state.refName },
@@ -84,9 +85,6 @@ vi.mock("../../../state/use-selected-thread-git-state", () => ({
     selectedThreadBranches: [{ name: "release/stable", worktreePath: null }],
     gitOperationLabel: null,
   }),
-}));
-vi.mock("../../../state/queries", () => ({
-  usePaginatedBranches: () => ({ data: null, refs: [], isPending: false }),
 }));
 vi.mock("../../../state/use-selected-thread-git-actions", () => ({
   useSelectedThreadGitActions: () => ({

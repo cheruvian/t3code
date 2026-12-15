@@ -1,23 +1,17 @@
 import { threadShellIsIdleForWorktreeCleanup } from "@t3tools/client-runtime/state/models";
 import { getWorktreeCleanupOwners } from "@t3tools/shared/worktreeOwnership";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { isSameOrInsideProjectPath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
 
-import type { ThreadShell } from "./types";
+import type { Project, ThreadShell } from "./types";
 
 export function getOrphanedWorktreePathForThread(
   threads: ReadonlyArray<
-    Pick<
-      ThreadShell,
-      | "id"
-      | "worktreePath"
-      | "lineage"
-      | "runtime"
-      | "pendingBackgroundTasks"
-      | "hasPendingApprovals"
-      | "hasPendingUserInput"
-    >
+    Pick<ThreadShell, "id" | "worktreePath"> &
+      { readonly [Key in "lineage" | "runtime" | "pendingBackgroundTasks" |
+        "hasPendingApprovals" | "hasPendingUserInput"]?: ThreadShell[Key] | undefined }
   >,
   threadId: ThreadShell["id"],
+  projects: ReadonlyArray<Pick<Project, "workspaceRoot">> = [],
 ): string | null {
   const targetThread = threads.find((thread) => thread.id === threadId);
   if (!targetThread) {
@@ -35,11 +29,37 @@ export function getOrphanedWorktreePathForThread(
         thread.worktreePath !== null &&
         normalizeProjectPathForComparison(thread.worktreePath) ===
           normalizeProjectPathForComparison(targetWorktreePath),
-    ),
+    ).map((thread) => ({ ...thread, lineage: thread.lineage ?? { relationshipToParent: null, parentThreadId: null, rootThreadId: thread.id } })),
     threadId,
-    threadShellIsIdleForWorktreeCleanup,
+    (thread) =>
+      thread.lineage !== undefined &&
+      thread.runtime !== undefined &&
+      thread.pendingBackgroundTasks !== undefined &&
+      thread.hasPendingApprovals !== undefined &&
+      thread.hasPendingUserInput !== undefined &&
+      threadShellIsIdleForWorktreeCleanup({
+        runtime: thread.runtime,
+        pendingBackgroundTasks: thread.pendingBackgroundTasks,
+        hasPendingApprovals: thread.hasPendingApprovals,
+        hasPendingUserInput: thread.hasPendingUserInput,
+      }),
   );
-  return owners.length === 1 ? targetWorktreePath : null;
+  // Confirming deletion force-removes the folder, including any project or
+  // other thread's checkout inside it.
+  const isShared =
+    threads.some(
+      (thread) =>
+        thread.id !== threadId &&
+        thread.worktreePath !== null &&
+        isSameOrInsideProjectPath(targetWorktreePath, thread.worktreePath) &&
+        normalizeProjectPathForComparison(thread.worktreePath) !==
+          normalizeProjectPathForComparison(targetWorktreePath),
+    ) ||
+    projects.some((project) =>
+      isSameOrInsideProjectPath(targetWorktreePath, project.workspaceRoot),
+    );
+
+  return !isShared && owners.length === 1 ? targetWorktreePath : null;
 }
 
 export function formatWorktreePathForDisplay(worktreePath: string): string {

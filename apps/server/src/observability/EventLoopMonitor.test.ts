@@ -182,6 +182,20 @@ describe("EventLoopMonitor", () => {
     assert.isUndefined(EventLoopMonitor.stallMs(asleep));
     assert.strictEqual(EventLoopMonitor.stallMs({ ...asleep, activeMs: 600_000 }), 599_980);
   });
+});
+
+
+
+describe("makeLagTracker", () => {
+  it("reports a stall that starts right after an on-demand sample", () => {
+    const lag = EventLoopMonitor.makeLagTracker(1_000, 0);
+    for (let now = 1_000; now <= 20_000; now += 1_000) lag.tick(now);
+    // A connecting client samples, then the loop blocks until the scheduled sample runs.
+    assert.strictEqual(lag.take(20_000), 0);
+    assert.strictEqual(lag.take(35_200), 14_200);
+    lag.tick(35_210);
+    assert.strictEqual(lag.take(36_000), 0);
+  });
 
   it.effect("records subsecond delay percentiles without a stall warning", () =>
     Effect.gen(function* () {

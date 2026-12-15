@@ -16,7 +16,7 @@ import type {
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 
-import { withoutOwnerMark } from "../shared/definition.ts";
+import { pullRequestRepository, withoutOwnerMark } from "../shared/definition.ts";
 
 /** Source sends times as epoch milliseconds. */
 const EpochMillis = Schema.Finite;
@@ -243,7 +243,7 @@ export const SourceUser = Schema.Struct({ username: Schema.String });
 export const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(millis));
 
 export const pullUrl = (host: string, repository: string, number: number) =>
-  `https://${host}/@${withoutOwnerMark(repository)}/pull/${number}`;
+  `https://${host}/@${pullRequestRepository(withoutOwnerMark(repository))}/pull/${number}`;
 
 /**
  * A GitHub-synced pull request from a fork names its head only by its pull ref, and a private
@@ -253,7 +253,7 @@ export const headBranchName = (head: string) =>
   head.replace(/^refs\/heads\//u, "").replace(/^[^/:]+:/u, "");
 
 /** Absent when Source names no visibility, so a reader tells unknown from public. */
-const visibilityOf = (pull: Pick<SourcePull, "visibility">) =>
+const visibilityOf = (pull: Pick<SourcePull, "visibility">): { readonly visibility?: "public" | "private" } =>
   pull.visibility === "private" || pull.visibility === "public"
     ? { visibility: pull.visibility }
     : {};
