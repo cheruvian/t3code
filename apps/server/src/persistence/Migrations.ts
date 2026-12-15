@@ -16,7 +16,6 @@ import {
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
 
-
 import Migration0001 from "./Migrations/001_OrchestrationEvents.ts";
 import Migration0002 from "./Migrations/002_OrchestrationCommandReceipts.ts";
 import Migration0003 from "./Migrations/003_CheckpointDiffBlobs.ts";
@@ -161,9 +160,9 @@ import Migration0141 from "./Migrations/141_ScheduledRunPromptIndex.ts";
 import Migration0142 from "./Migrations/142_RunRestartContinuationIndex.ts";
 import Migration0143 from "./Migrations/143_PendingSettleScripts.ts";
 import Migration0144 from "./Migrations/144_CleanMessageSearchIndex.ts";
-import Migration0145 from "./Migrations/145_WorkflowRunResultPreviews.ts";
-import Migration0146 from "./Migrations/146_DropCommandReceiptSequenceIndex.ts";
-import Migration0147 from "./Migrations/147_StripStoredToolOutputImageBytes.ts";
+import Migration0145 from "./Migrations/159_WorkflowRunResultPreviews.ts";
+import Migration0146 from "./Migrations/160_DropCommandReceiptSequenceIndex.ts";
+import Migration0147 from "./Migrations/161_StripStoredToolOutputImageBytes.ts";
 import Migration0148 from "./Migrations/148_RefreshLinkLabelSearchText.ts";
 import Migration0149 from "./Migrations/149_ScheduledTaskGateScript.ts";
 import Migration0150 from "./Migrations/150_DropUnusedNodeAndTurnItemIndexes.ts";
@@ -175,6 +174,11 @@ import Migration0155 from "./Migrations/155_PendingHandoffIndex.ts";
 import Migration0156 from "./Migrations/156_ThreadWorktreeLookupIndex.ts";
 import Migration0157 from "./Migrations/157_IssueThreadIndex.ts";
 import Migration0158 from "./Migrations/158_ScheduledTaskSendMode.ts";
+import Migration0159 from "./Migrations/145_SubagentResultTransferIndex.ts";
+import Migration0160 from "./Migrations/146_EffectOutboxPruneIndex.ts";
+import Migration0161 from "./Migrations/147_WorkflowStepThreadIndex.ts";
+import Migration0162 from "./Migrations/162_HomeWidgets.ts";
+import Migration0163 from "./Migrations/163_HomeWidgetInlineWorkOutput.ts";
 
 export const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -335,6 +339,11 @@ export const migrationEntries = [
   [156, "ThreadWorktreeLookupIndex", Migration0156],
   [157, "IssueThreadIndex", Migration0157],
   [158, "ScheduledTaskSendMode", Migration0158],
+  [159, "SubagentResultTransferIndex", Migration0159],
+  [160, "EffectOutboxPruneIndex", Migration0160],
+  [161, "WorkflowStepThreadIndex", Migration0161],
+  [162, "HomeWidgets", Migration0162],
+  [163, "HomeWidgetInlineWorkOutput", Migration0163],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
@@ -342,7 +351,7 @@ export const migrationManifest = migrationEntries.map(([id, name]) => [id, name]
 // Each of these scans or rewrites every turn item, event, or message: 139 took 38s on a 10 GB
 // database while the rest took milliseconds. Startup screens warn before these, so tag new ones.
 const LONG_MIGRATION_IDS: ReadonlySet<number> = new Set([
-  69, 71, 75, 77, 79, 80, 83, 84, 93, 94, 97, 98, 100, 104, 106, 107, 111, 144, 147, 148, 153,
+  69, 71, 75, 77, 79, 80, 83, 84, 93, 94, 97, 98, 100, 104, 106, 107, 111, 144, 147, 148, 153, 163,
 ]);
 
 const makeMigrationLoader = (throughId?: number) =>
@@ -379,10 +388,7 @@ type MigrationRow = { readonly id: number; readonly name: string };
 
 // A track switch is safe only when this build knows the recorded V2 history. Older
 // databases can have site-local migrations before V2, so those remain warnings.
-export function checkMigrationHistory(
-  recorded: ReadonlyArray<MigrationRow>,
-  throughId?: number,
-) {
+export function checkMigrationHistory(recorded: ReadonlyArray<MigrationRow>, throughId?: number) {
   const target = throughId ?? BUILD_MIGRATION_HEAD;
   const unknown = recorded.findLast(
     ({ id }) =>
@@ -452,10 +458,20 @@ export const isDatabaseBusy = (cause: unknown) =>
 // Closing a writer can checkpoint a WAL left by a crashed server, even without a single write.
 export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
   filename: string,
-  options?: { readonly writerWorker: boolean },
+  options?: {
+    readonly writerWorker?: boolean;
+    readonly sqliteClientLayer?: typeof NodeSqliteClient.layer;
+  },
 ) {
+  const clientLayer = options?.sqliteClientLayer ?? NodeSqliteClient.layer;
   yield* checkMigrations().pipe(
-    Effect.provide(NodeSqliteClient.layer({ ...options, filename, readonly: true })),
+    Effect.provide(
+      clientLayer({
+        ...(options?.writerWorker === undefined ? {} : { writerWorker: options.writerWorker }),
+        filename,
+        readonly: true,
+      }),
+    ),
   );
 });
 

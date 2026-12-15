@@ -1,3 +1,4 @@
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { GitManager as UnusedGitManager } from "../git/GitManager.ts";
 import { ThreadHandoff as UnusedThreadHandoff } from "../peer/handoff/ThreadHandoff.ts";
 import { PullRequestService } from "../pullRequest/PullRequestService.ts";
@@ -52,7 +53,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as HandoffTestkit from "../peer/handoff/ThreadHandoff.testkit.ts";
+import { ThreadHandoff as HandoffService } from "../peer/handoff/ThreadHandoff.ts";
 import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -62,9 +63,9 @@ import * as Stream from "effect/Stream";
 import * as Queue from "effect/Queue";
 import * as Tracer from "effect/Tracer";
 import { McpSchema, McpServer } from "effect/ai";
-import { ClaudeProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
-import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapterV2.testkit.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import { CodexOrchestratorReplayHarness } from "../orchestration-v2/Adapters/CodexAdapter.testkit.ts";
 import { threadShellFromProjection } from "../orchestration-v2/ProjectionStore.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
@@ -227,12 +228,12 @@ function makeDeterministicAdapter(input: {
   readonly driver: ProviderDriverKind;
   readonly capabilities: OrchestrationV2ProviderCapabilities;
   readonly capturedTurns: Ref.Ref<ReadonlyArray<CapturedTurn>>;
-  readonly shouldComplete: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) => boolean;
+  readonly shouldComplete: (turn: ProviderAdapter.ProviderAdapterTurnInput) => boolean;
   readonly terminalGate?: (
-    turn: ProviderAdapter.ProviderAdapterV2TurnInput,
+    turn: ProviderAdapter.ProviderAdapterTurnInput,
   ) => Deferred.Deferred<void> | undefined;
-  readonly response: (turn: ProviderAdapter.ProviderAdapterV2TurnInput) => string;
-}): ProviderAdapter.ProviderAdapterV2["Service"] {
+  readonly response: (turn: ProviderAdapter.ProviderAdapterTurnInput) => string;
+}): ProviderAdapter.ProviderAdapter["Service"] {
   return {
     instanceId: input.instanceId,
     driver: input.driver,
@@ -240,7 +241,7 @@ function makeDeterministicAdapter(input: {
     planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
     openSession: (sessionInput) =>
       Effect.gen(function* () {
-        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        const events = yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>();
         const now = yield* DateTime.now;
         const providerSession: OrchestrationV2ProviderSession = {
           id: sessionInput.providerSessionId,
@@ -254,12 +255,12 @@ function makeDeterministicAdapter(input: {
           updatedAt: now,
           lastError: null,
         };
-        const publish = (providerEvents: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event>) =>
+        const publish = (providerEvents: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent>) =>
           Effect.forEach(providerEvents, (event) => PubSub.publish(events, event), {
             discard: true,
           });
         const runOrdinals = new Map<ProviderTurnId, number>();
-        const turnInputs = new Map<ProviderTurnId, ProviderAdapter.ProviderAdapterV2TurnInput>();
+        const turnInputs = new Map<ProviderTurnId, ProviderAdapter.ProviderAdapterTurnInput>();
         return {
           instanceId: input.instanceId,
           driver: input.driver,
@@ -485,6 +486,7 @@ function scheduledTaskFromUpsert(input: ScheduledTaskUpsertInput): ScheduledTask
     title: input.title,
     prompt: input.prompt,
     enabled: input.enabled,
+    sendMode: input.sendMode ?? "queue",
     schedule:
       input.schedule.type === "webhook"
         ? {
@@ -653,7 +655,7 @@ describe("orchestrator MCP toolkit", () => {
         Layer.provide(
           Layer.merge(
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            HandoffTestkit.layerUnused,
+            Layer.mock(HandoffService)({}),
           ),
         ),
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
@@ -1182,8 +1184,8 @@ describe("orchestrator MCP toolkit", () => {
               instanceId: codexInstanceId,
               driver: ProviderDriverKind.make("codex"),
               capabilities: {
-                ...CodexProviderCapabilitiesV2,
-                turns: { ...CodexProviderCapabilitiesV2.turns, supportsActiveSteering: false },
+                ...CodexProviderCapabilities,
+                turns: { ...CodexProviderCapabilities.turns, supportsActiveSteering: false },
               },
               capturedTurns,
               shouldComplete: (turn) =>
@@ -1198,7 +1200,7 @@ describe("orchestrator MCP toolkit", () => {
             makeDeterministicAdapter({
               instanceId: claudeInstanceId,
               driver: ProviderDriverKind.make("claudeAgent"),
-              capabilities: ClaudeProviderCapabilitiesV2,
+              capabilities: ClaudeProviderCapabilities,
               capturedTurns,
               shouldComplete: (turn) => turn.message.text !== cancellationPrompt,
               terminalGate: (turn) =>
@@ -1300,6 +1302,8 @@ describe("orchestrator MCP toolkit", () => {
           const layerScheduledTaskStub = Layer.succeed(
             ScheduledTaskService.ScheduledTaskService,
             ScheduledTaskService.ScheduledTaskService.of({
+              find: () => Effect.die("unused"),
+              findSettled: () => Effect.die("unused"),
               list: () => Ref.get(scheduledStore).pipe(Effect.map((tasks) => ({ tasks }))),
               subscribeList: () => Stream.empty,
               deleteForThread: () => Effect.void,
@@ -1329,6 +1333,7 @@ describe("orchestrator MCP toolkit", () => {
           const layerTest = Layer.mergeAll(
             layerOrchestratorToolkit,
             McpHttpServer.layerPullRequestsToolkit.pipe(
+              Layer.provide(Layer.mock(WorkspaceFolders.WorkspaceFolders)({})),
               Layer.provide(Layer.mock(PullRequestService)({})),
               Layer.provide(Layer.mock(PullRequestReviewGuideService)({})),
             ),

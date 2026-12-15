@@ -1,5 +1,5 @@
 import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
-import { layerNoTaskFolders } from "./orchestration-v2/ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders } from "../testkit/ProviderTurnStartFixtures.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -45,8 +45,8 @@ import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
 import * as VcsProcess from "./vcs/VcsProcess.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import { layerMemory } from "./persistence/Sqlite.ts";
-import { CodexProviderCapabilitiesV2 } from "./orchestration-v2/Adapters/CodexAdapterV2.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./orchestration-v2/Adapters/ClaudeAdapterV2.ts";
+import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapter.ts";
+import { ClaudeProviderCapabilities } from "./orchestration-v2/Adapters/ClaudeAdapter.ts";
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -458,8 +458,8 @@ describe.each(["confirmed", "settled"] as const)("%s worktree removal", (mode) =
                 model: null,
                 capabilities:
                   scenario === "dedicated-session" || scenario === "linked-session"
-                    ? ClaudeProviderCapabilitiesV2
-                    : CodexProviderCapabilitiesV2,
+                    ? ClaudeProviderCapabilities
+                    : CodexProviderCapabilities,
                 createdAt: at(-1000),
                 updatedAt: at(-1000),
                 lastError: null,

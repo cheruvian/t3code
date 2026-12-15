@@ -60,6 +60,11 @@ vi.mock("../../state/projects", () => ({
 vi.mock("../../state/preferences", () => ({ allowUnpinnedReorderAtom: "allow-unpinned-reorder" }));
 vi.mock("../../state/vcs", () => ({ vcsEnvironment: {} }));
 vi.mock("../../state/terminal", () => ({ terminalEnvironment: {} }));
+
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  return { ...gt, useMessages: () => gt.mSource };
+});
 vi.mock("react", () => ({
   useCallback: (callback: unknown) => callback,
   useRef: (current: unknown) => ({ current }),
@@ -127,34 +132,34 @@ vi.mock("../../state/atom-registry", async () => {
         : atom === "project"
           ? null
           : atom === "connected-environments"
-            ? state.connectedEnvironmentIds
-            : atom === "thread-drop-busy"
-              ? state.dropBusy
-              : atom === "steady-shells-holding"
-                ? state.holdingRows
-                : atom === "thread-shells"
-                  ? state.shells
-                  : atom === "queued-thread-keys" || atom === "pending-sync"
-                    ? new Set<string>()
-                    : new Map(
-                        [...state.scopes.keys()].map((environmentId) => [
-                          environmentId,
-                          {
-                            environment: {
+        ? state.connectedEnvironmentIds
+        : atom === "thread-drop-busy"
+          ? state.dropBusy
+          : atom === "steady-shells-holding"
+            ? state.holdingRows
+            : atom === "thread-shells"
+              ? state.shells
+              : atom === "queued-thread-keys" || atom === "pending-sync"
+                ? new Set<string>()
+                : new Map(
+                    [...state.scopes.keys()].map((environmentId) => [
+                      environmentId,
+                      {
+                        environment: {
                               capabilities: state.unsupportedCapabilities
                                 ? {}
                                 : {
-                                    threadSettlement: true,
-                                    threadSnooze: true,
-                                    threadPinning: true,
-                                    threadPinReorder: true,
+                            threadSettlement: true,
+                            threadSnooze: true,
+                            threadPinning: true,
+                            threadPinReorder: true,
                                     threadActiveReorder: true,
-                                    threadTitleRegeneration: true,
-                                  },
-                            },
+                            threadTitleRegeneration: true,
                           },
-                        ]),
-                      ),
+                        },
+                      },
+                    ]),
+                  ),
   };
   // Real atoms such as composerDraftsAtom go to a real registry; strings are stubbed state.
   return {

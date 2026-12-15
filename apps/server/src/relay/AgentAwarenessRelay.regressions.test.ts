@@ -243,9 +243,8 @@ const makeTestRelay = Effect.fnUntraced(function* (
     Effect.provide(EnvironmentKeys.layer),
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-    Effect.provideService(ServerEnvironment.ServerEnvironment, {
+    Effect.provideService(ServerEnvironment.ServerEnvironmentIdentity, {
       getEnvironmentId: Effect.succeed(EnvironmentId.make("relay-environment")),
-      getDescriptor: unused(),
     }),
     Effect.provideService(ProjectService.ProjectService, {
       workspaceScanDirectory: unused,
@@ -868,10 +867,15 @@ describe("AgentAwarenessRelay", () => {
         publications.map((publication) => publication.state?.phase),
         ["running", "completed"],
       );
-    }).pipe(Effect.scoped, Effect.provide(ProjectionStore.layer.pipe(
-      Layer.provide(NodeCrypto.layerDigest),
-      Layer.provide(SqlitePersistence.layerMemory),
-    ))),
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ProjectionStore.layer.pipe(
+          Layer.provide(NodeCrypto.layerDigest),
+          Layer.provide(SqlitePersistence.layerMemory),
+        ),
+      ),
+    ),
   );
 });
 

@@ -31,7 +31,7 @@ import {
   HttpClientRequest,
 } from "effect/http";
 import { RpcServer, RpcSerialization } from "effect/rpc";
-import { openMeasuredWsClient } from "../../integration/NetworkTransferMeasurement.integration.ts";
+import { openMeasuredWsClient } from "../../benchmarks/NetworkTransferMeasurement.integration.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 
 import * as Clock from "effect/Clock";
@@ -84,6 +84,17 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
   return { ...actual, open: vi.fn(actual.open), realpath: vi.fn(actual.realpath) };
 });
+
+import { CommandId, EventId, ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapter.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const decodeCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
 const decodeCreateUrlResult = Schema.decodeEffect(AssetCreateUrlResult);
@@ -147,40 +158,93 @@ const gitHubMedia = sourceControlDefinitions.mediaUrl(
 )!.definition;
 
 /** Only GitHub's driver, as with TanStack Source's feature flag off (the default). */
-const gitHubMediaDriver = (respond: (url: string) => Response, upstreamMillis = () => 0) =>
+const gitHubMediaDriver = (respond: (url: string) => Response) =>
   Layer.succeed(
     BuiltInDrivers.SourceControlDrivers,
     BuiltInDrivers.fromInstances([
       fakeSourceControlDriverInstance(gitHubMedia.kind, {
         pullRequests: null,
         fetchMedia: (request) =>
-          TestClock.adjust(upstreamMillis()).pipe(
-            Effect.andThen(
-              Effect.sync(() =>
-                HttpClientResponse.fromWeb(
-                  HttpClientRequest.get(request.url),
-                  respond(request.url),
-                ),
-              ),
-            ),
+          Effect.sync(() =>
+            HttpClientResponse.fromWeb(HttpClientRequest.get(request.url), respond(request.url)),
           ),
       }),
     ]),
   );
 
+const codexInstanceId = ProviderInstanceId.make("codex");
+const stubCodexAdapter = {
+  instanceId: codexInstanceId,
+  driver: ProviderDriverKind.make("codex"),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
+  planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
+  openSession: () => Effect.die("No provider process needed for asset access tests"),
+} satisfies ProviderAdapter.ProviderAdapter["Service"];
+
+const layerOrchestrator = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("asset-access:create-thread"),
+      threadId: screenshotItem.threadId,
+      projectId: ProjectId.make("project:asset-access"),
+      title: "Asset Access",
+      modelSelection: { instanceId: codexInstanceId, model: "gpt-5.1-codex" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const eventSink = yield* EventSink.EventSinkV2;
+    yield* eventSink.write({
+      events: [
+        {
+          id: EventId.make("event:tool-screenshot"),
+          type: "turn-item.updated",
+          threadId: screenshotItem.threadId,
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: codexInstanceId,
+          occurredAt: screenshotItem.startedAt,
+          payload: screenshotItem,
+        },
+        {
+          id: EventId.make("event:tool-screenshot-oversized"),
+          type: "turn-item.updated",
+          threadId: oversizedScreenshotItem.threadId,
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: codexInstanceId,
+          occurredAt: oversizedScreenshotItem.startedAt,
+          payload: oversizedScreenshotItem,
+        },
+      ],
+    });
+  }),
+).pipe(
+  Layer.provideMerge(
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "asset-access" },
+      ProviderAdapterRegistry.layerFromAdapters([stubCodexAdapter]),
+      { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+    ),
+  ),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
+const layerNoRepositoryIdentities = Layer.succeed(
+  RepositoryIdentityResolver.RepositoryIdentityResolver,
+  RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+    resolve: () => Effect.succeed(null),
+  }),
+);
+
 const layerTest = Layer.mergeAll(
+  TestClock.layer(),
   NodeHttpPlatform.layer,
   gitHubMediaDriver(() => new Response(null, { status: 404 })),
-  Layer.mock(Orchestrator.OrchestratorV2)({
-    getTurnItem: ({ itemId }) =>
-      Effect.succeed(
-        itemId === screenshotItem.id
-          ? screenshotItem
-          : itemId === oversizedScreenshotItem.id
-            ? oversizedScreenshotItem
-            : null,
-      ),
-  }),
+  layerNoRepositoryIdentities,
   layerConfig,
   WorkspacePaths.layer,
   ProjectFaviconResolver.layer.pipe(
@@ -194,7 +258,7 @@ const layerTest = Layer.mergeAll(
   WorkspacePreviewRevisions.layer,
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
-describe("AssetAccess", () => {
+it.layer(layerOrchestrator)("asset URL batches", (it) => {
   it.effect(
     "batches asset URLs with one workspace lookup and independent missing-file errors",
     () => {
@@ -293,6 +357,8 @@ describe("AssetAccess", () => {
       }).pipe(Effect.provide(layerTest));
     },
   );
+});
+it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) => {
   describe("readMcpAppHtml", () => {
     it.effect("rejects snapshots one byte past the limit and much larger files", () =>
       Effect.gen(function* () {
@@ -931,8 +997,10 @@ describe("AssetAccess", () => {
       const path = yield* Path.Path;
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-revision-" });
       const filePath = path.join(root, "recording.mp4");
+      const firstTime = DateTime.toDateUtc(DateTime.makeUnsafe(1_000_000));
+      const secondTime = DateTime.toDateUtc(DateTime.makeUnsafe(2_000_000));
       yield* fs.writeFileString(filePath, "original");
-      yield* Effect.promise(() => NodeFSP.utimes(filePath, 1_000, 1_000));
+      yield* fs.utimes(filePath, firstTime, firstTime);
       const input = {
         resource: {
           _tag: "media-file" as const,
@@ -949,13 +1017,13 @@ describe("AssetAccess", () => {
       expect(renewed.fileRevision).toBe(original.fileRevision);
 
       yield* fs.writeFileString(filePath, "modified");
-      yield* Effect.promise(() => NodeFSP.utimes(filePath, 2_000, 2_000));
+      yield* fs.utimes(filePath, secondTime, secondTime);
       const edited = yield* issueAssetUrl(input);
       expect(edited.fileRevision).not.toBe(original.fileRevision);
 
       const replacement = path.join(root, "replacement.mp4");
       yield* fs.writeFileString(replacement, "modified");
-      yield* Effect.promise(() => NodeFSP.utimes(replacement, 2_000, 2_000));
+      yield* fs.utimes(replacement, secondTime, secondTime);
       yield* fs.rename(replacement, filePath);
       const replaced = yield* issueAssetUrl(input);
       expect(replaced.fileRevision).not.toBe(edited.fileRevision);
@@ -1216,13 +1284,12 @@ describe("AssetAccess", () => {
       // Coarse kernel clocks can stamp two quick same-size writes alike, so each edit gets its own mtime.
       let editedAt = 1_000;
       const write = (name: string, text: string) =>
-        fileSystem
-          .writeFileString(path.join(pages, name), text)
-          .pipe(
-            Effect.andThen(
-              Effect.promise(() => NodeFSP.utimes(path.join(pages, name), ++editedAt, editedAt)),
-            ),
-          );
+        Effect.gen(function* () {
+          const target = path.join(pages, name);
+          const timestamp = DateTime.toDateUtc(DateTime.makeUnsafe(++editedAt * 1_000));
+          yield* fileSystem.writeFileString(target, text);
+          yield* fileSystem.utimes(target, timestamp, timestamp);
+        });
       yield* write("a.html", '<link rel="stylesheet" href="a.css"><script src="late.js"></script>');
       yield* write("a.css", "body { color: red; }");
       yield* write("b.html", "<h1>b</h1>");
@@ -1667,21 +1734,22 @@ describe("AssetAccess", () => {
       BuiltInDrivers.fromInstances([instance]),
     );
     // Clients that predate `repository` get the checkout's.
-    const layerIdentities = Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({
-      resolve: () =>
-        Effect.succeed({
-          canonicalKey: "github.com/owner/repo",
-          locator: { source: "git-remote", remoteName: "origin", remoteUrl: "" },
-          provider: media.definition.kind,
-          owner: "owner",
-          name: "repo",
-        }),
-    });
+    const layerIdentities = Layer.succeed(
+      RepositoryIdentityResolver.RepositoryIdentityResolver,
+      RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+        resolve: () =>
+          Effect.succeed({
+            canonicalKey: "github.com/owner/repo",
+            locator: { source: "git-remote", remoteName: "origin", remoteUrl: "" },
+            provider: media.definition.kind,
+            owner: "owner",
+            name: "repo",
+          }),
+      }),
+    );
     return Effect.gen(function* () {
-      const decodeAssetCreateUrlInput = Schema.decodeEffect(AssetCreateUrlInput);
-
       // Every client and server release spells the resource this way on the wire.
-      const { resource } = yield* decodeAssetCreateUrlInput({
+      const { resource } = yield* decodeCreateUrlInput({
         resource: { _tag: "github-media", cwd: "/repo", url },
       });
       const issued = yield* issueAssetUrl({ resource });
@@ -1970,15 +2038,7 @@ describe("AssetAccess", () => {
         expect(tanStackRevalidated.headers["etag"]).toBe('"ts-v1"');
         expect(tanStackRevalidated.headers["last-modified"]).toBe("Tue, 02 Jan 2026 00:00:00 GMT");
         expect(tanStackRevalidated.headers["cache-control"]).toBe("private, max-age=120");
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            layerTest,
-            layerRealDrivers,
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-          ),
-        ),
-      );
+      }).pipe(Effect.provide(Layer.mergeAll(layerTest, layerRealDrivers)));
     },
   );
 
@@ -2037,13 +2097,9 @@ describe("AssetAccess", () => {
   it.effect("serves byte-backed assets with weak ETag, HEAD metadata, and 304 Not Modified", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const clock = yield* Clock.Clock;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
         const shared = yield* Layer.build(
-          Layer.mergeAll(
-            layerTest,
-            Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-            Layer.succeed(Clock.Clock, clock),
-          ),
+          Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
         );
         const issued = yield* issueAssetUrl({
           resource: {
@@ -2092,13 +2148,9 @@ describe("AssetAccess", () => {
     () =>
       Effect.scoped(
         Effect.gen(function* () {
-          const clock = yield* Clock.Clock;
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
           const shared = yield* Layer.build(
-            Layer.mergeAll(
-              layerTest,
-              Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-              Layer.succeed(Clock.Clock, clock),
-            ),
+            Layer.mergeAll(layerTest, Layer.succeed(Orchestrator.OrchestratorV2, orchestrator)),
           );
           const fs = yield* FileSystem.FileSystem;
           const path = yield* Path.Path;

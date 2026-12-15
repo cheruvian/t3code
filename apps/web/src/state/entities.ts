@@ -44,7 +44,8 @@ import {
 } from "./shell";
 import { environmentThreadDetails, environmentThreadShells } from "./threads";
 import { waitForAtomValue } from "./waitForAtomValue";
-import { m } from "../i18n/messages";
+import { translatableError } from "@t3tools/client-runtime/errors";
+import { quietThreadShellList } from "@t3tools/client-runtime/state/threads";
 
 const EMPTY_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
 const EMPTY_VISIBLE_TURN_ITEMS: ReadonlyArray<OrchestrationV2ProjectedTurnItem> = Object.freeze([]);
@@ -60,6 +61,9 @@ const EMPTY_THREAD_SHELLS_ATOM = Atom.make<ReadonlyArray<EnvironmentThreadShell>
 ).pipe(Atom.withLabel("web-thread-shells:empty"));
 const EMPTY_THREAD_SHELL_ATOM = Atom.make<EnvironmentThreadShell | null>(null).pipe(
   Atom.withLabel("web-thread-shell:empty"),
+);
+const EMPTY_THREAD_WORKSPACE_ATOM = Atom.make(null).pipe(
+  Atom.withLabel("web-thread-workspace:empty"),
 );
 const EMPTY_THREAD_PROJECTION_ATOM = Atom.make<EnvironmentThread | null>(null).pipe(
   Atom.withLabel("web-thread-projection:empty"),
@@ -115,12 +119,6 @@ export function useServerConfigs() {
   return useAtomValue(environmentPresentations.serverConfigsAtom);
 }
 
-export function useThreadShells(enabled = true): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(
-    enabled ? environmentThreadShells.threadShellsAtom : EMPTY_THREAD_SHELLS_ATOM,
-  );
-}
-
 /** Whether any connected environment is hiding tagged threads right now. */
 export function useAnyEnvironmentHiding(): boolean {
   return useAtomValue(environmentThreadShells.anyEnvironmentHidingAtom);
@@ -138,6 +136,18 @@ export function useVisibleThreadShells(enabled = true): ReadonlyArray<Environmen
   );
 }
 
+// Only the scheduled task destination picker reads this, so it reseeds from live rows on each open.
+const destinationThreadShellsAtom = quietThreadShellList(
+  environmentThreadShells.visibleThreadShellsAtom,
+);
+
+/** Visible thread shells held through streaming ticks and recorded opens while `enabled`. */
+export function useDestinationThreadShells(
+  enabled: boolean,
+): ReadonlyArray<EnvironmentThreadShell> {
+  return useAtomValue(enabled ? destinationThreadShellsAtom : EMPTY_THREAD_SHELLS_ATOM);
+}
+
 export function useAllEnvironmentShellsBootstrapped(): boolean {
   return useAtomValue(allEnvironmentShellsBootstrappedAtom);
 }
@@ -149,12 +159,6 @@ export function useAllEnvironmentProjectSnapshotsReady(): boolean {
 /** Tasks linked environments run for a listed thread, by thread key; lists show them under it. */
 export function useDelegatedUnderParent(): ReadonlySet<string> {
   return useAtomValue(environmentThreadShells.delegatedUnderParentAtom);
-}
-
-export function useThreadShellsForProjectRefs(
-  refs: ReadonlyArray<ScopedProjectRef>,
-): ReadonlyArray<EnvironmentThreadShell> {
-  return useAtomValue(environmentThreadShells.threadShellsForProjectRefsAtom(refs));
 }
 
 export function useProject(ref: ScopedProjectRef | null): EnvironmentProject | null {
@@ -171,6 +175,13 @@ export function useThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadSh
 export function useQuietThreadShell(ref: ScopedThreadRef | null): EnvironmentThreadShell | null {
   return useAtomValue(
     ref === null ? EMPTY_THREAD_SHELL_ATOM : environmentThreadShells.quietThreadShellAtom(ref),
+  );
+}
+
+/** The thread's `{ projectId, worktreePath }`, holding through non-workspace shell changes. */
+export function useThreadWorkspace(ref: ScopedThreadRef | null) {
+  return useAtomValue(
+    ref === null ? EMPTY_THREAD_WORKSPACE_ATOM : environmentThreadShells.threadWorkspaceAtom(ref),
   );
 }
 
@@ -332,7 +343,7 @@ export function waitForProject(
     let unsubscribe: (() => void) | null = null;
     const timeout = setTimeout(() => {
       unsubscribe?.();
-      reject(new Error(m(msg("The project did not appear in the desktop app."))));
+      reject(translatableError(msg("The project did not appear in the desktop app.")));
     }, timeoutMs);
     const finish = (project: EnvironmentProject | null) => {
       if (project === null) return;
@@ -445,6 +456,8 @@ export function readEnvironmentThreadRefs(
 ): ReadonlyArray<ScopedThreadRef> {
   return appAtomRegistry.get(environmentThreadShells.environmentThreadRefsAtom(environmentId));
 }
+
+export function useThreadShells() { return useAtomValue(environmentThreadShells.threadShellsAtom); }
 
 export function readThreadShells(): ReadonlyArray<EnvironmentThreadShell> {
   return appAtomRegistry.get(environmentThreadShells.threadShellsAtom);

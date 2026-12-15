@@ -40,7 +40,7 @@ import {
   cancelOpenCodePromptAdmission,
   openCodePermissionRequestKind,
   makeOpenCodeProtocolLogger,
-  makeOpenCodeAdapterV2,
+  makeOpenCodeAdapter,
   OPENCODE_PROVIDER,
   reconcileOpenCodePromptAdmissionStatus,
 } from "./adapter.ts";
@@ -100,10 +100,10 @@ function asyncEventStream() {
 const OPENCODE_TEST_SETTINGS = Schema.decodeSync(OpenCodeSettings)({});
 
 function runtimePolicy(
-  runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
-  override: Partial<ProviderAdapter.ProviderAdapterV2RuntimePolicy> = {},
-): ProviderAdapter.ProviderAdapterV2RuntimePolicy {
-  return ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+  runtimeMode: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"],
+  override: Partial<ProviderAdapter.ProviderAdapterRuntimePolicy> = {},
+): ProviderAdapter.ProviderAdapterRuntimePolicy {
+  return ProviderAdapter.ProviderAdapterRuntimePolicy.make({
     runtimeMode,
     interactionMode: "default",
     cwd: null,
@@ -125,7 +125,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
     options: [],
   };
   const policy = runtimePolicy("full-access", { cwd: "/workspace" });
-  const adapter = yield* makeOpenCodeAdapterV2({
+  const adapter = yield* makeOpenCodeAdapter({
     instanceId,
     settings: OPEN_CODE_TEST_SETTINGS,
     environment: {},
@@ -214,7 +214,7 @@ const makeOpenCodeRuntimeHarness = Effect.fn("makeOpenCodeRuntimeHarness")(funct
   };
 });
 
-describe("OpenCodeAdapterV2", () => {
+describe("OpenCodeAdapter", () => {
   it.effect(
     "reads current host instructions for each turn without replacing the user's message",
     () =>
@@ -1067,7 +1067,7 @@ describe("OpenCodeAdapterV2", () => {
         },
         mcp: { add: async () => ({ data: true }) },
       };
-      const adapter = yield* makeOpenCodeAdapterV2({
+      const adapter = yield* makeOpenCodeAdapter({
         instanceId: ProviderInstanceId.make("opencode-test"),
         settings: OPEN_CODE_TEST_SETTINGS,
         environment: {},
@@ -1370,7 +1370,7 @@ describe("OpenCodeAdapterV2", () => {
         },
         mcp: { add: async () => ({ data: true }) },
       };
-      const adapter = yield* makeOpenCodeAdapterV2({
+      const adapter = yield* makeOpenCodeAdapter({
         instanceId: ProviderInstanceId.make("opencode-initial-stop-test"),
         settings: OPEN_CODE_TEST_SETTINGS,
         environment: {},
@@ -1831,7 +1831,7 @@ describe("OpenCodeAdapterV2", () => {
       const instanceId = ProviderInstanceId.make("opencode");
       const threadId = ThreadId.make("thread-opencode-adopt");
       const modelSelection = { instanceId, model: "default" };
-      const adapter = yield* makeOpenCodeAdapterV2({
+      const adapter = yield* makeOpenCodeAdapter({
         instanceId,
         settings: OPENCODE_TEST_SETTINGS,
         environment: {},

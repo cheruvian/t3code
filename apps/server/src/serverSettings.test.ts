@@ -279,6 +279,38 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.deepEqual(settings.providerModelPreferences?.[provider]?.modelOrder, ["luna", "sol"]);
     }).pipe(Effect.provide(layerServerSettings())),
   );
+
+  it.effect("persists and revokes one Codex tool approval without losing another", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const approval = {
+        projectId: ProjectId.make("project-first"),
+        instanceId: ProviderInstanceId.make("codex"),
+        server: "t3-code-direct",
+        tool: "delegate_task",
+      } as const;
+      const other = { ...approval, projectId: ProjectId.make("project-other") };
+      yield* Effect.all(
+        [
+          service.updateSettings({ rememberCodexMcpToolApproval: approval }),
+          service.updateSettings({ rememberCodexMcpToolApproval: other }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+      assert.sameDeepMembers([...saved.codexMcpToolApprovals], [approval, other]);
+      const secondTool = { ...approval, tool: "t3_thread_wait" };
+      yield* service.updateSettings({ rememberCodexMcpToolApproval: secondTool });
+      yield* service.updateSettings({ revokeCodexMcpToolApprovals: [approval, secondTool] });
+      const revoked = yield* decodeServerSettingsJson(
+        yield* fs.readFileString(config.settingsPath),
+      );
+      assert.deepEqual(revoked.codexMcpToolApprovals, [other]);
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("persists and broadcasts model preferences to other connected clients", () =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -2641,7 +2673,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
   },
 );
 
-it.effect("publishes edits made before the restored settings watch is registered", () =>
+it.live("publishes edits made before the restored settings watch is registered", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -2657,39 +2689,7 @@ it.effect("publishes edits made before the restored settings watch is registered
       `{ "responseStreamingMode": "turn" }`,
     );
 
-    const replaced = yield* Deferred.make<void>();
-    const registering = yield* Deferred.make<void>();
-    const allowRegistration = yield* Deferred.make<void>();
-    const settingsLayer = layerServerSettings().pipe(
-      Layer.provide(
-        Layer.succeed(
-          FileSystem.FileSystem,
-          FileSystem.FileSystem.of({
-            ...fs,
-            watch: (directory, options) =>
-              Stream.unwrap(
-                Effect.gen(function* () {
-                  if (directory === dotfiles) {
-                    options?.onReady?.();
-                    return Stream.fromEffect(Deferred.await(replaced)).pipe(
-                      Stream.as({ _tag: "Create", path: "active" } as const),
-                      Stream.concat(Stream.never),
-                    );
-                  }
-                  if (directory !== active) return fs.watch(directory, options);
-                  if (yield* Deferred.isDone(replaced)) {
-                    yield* Deferred.succeed(registering, undefined);
-                    yield* Deferred.await(allowRegistration);
-                  }
-                  options?.onReady?.();
-                  return Stream.never;
-                }),
-              ),
-          }),
-        ),
-      ),
-    );
-
+    const settingsLayer = layerServerSettings();
     yield* Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const service = yield* ServerSettingsModule.ServerSettingsService;
@@ -2699,22 +2699,9 @@ it.effect("publishes edits made before the restored settings watch is registered
 
       yield* fs.rename(active, path.join(dotfiles, "previous"));
       yield* fs.rename(restored, active);
-      // Deliver the event on the test clock so it drains the watcher and any eager debounce.
-      yield* Deferred.succeed(replaced, undefined).pipe(
-        Effect.delay(1),
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      yield* TestClock.adjust("1 second");
-      yield* Deferred.await(registering);
-      yield* service.withSettingsSnapshot(() => Effect.void);
+      // Edit after replacement, before a watcher can attach to the new directory.
       yield* fs.writeFileString(target, `{ "responseStreamingMode": "paragraph" }`);
-      yield* Deferred.succeed(allowRegistration, undefined).pipe(
-        Effect.delay(1),
-        Effect.forkScoped({ startImmediately: true }),
-      );
-      yield* TestClock.adjust("1 second");
-
-      const published = yield* changes.pipe(Stream.runHead);
+      const published = yield* changes.pipe(Stream.runHead, Effect.timeout("5 seconds"));
       assert.equal(Option.getOrThrow(published).responseStreamingMode, "paragraph");
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

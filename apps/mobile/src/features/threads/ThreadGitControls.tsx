@@ -1,5 +1,5 @@
 import { projectScriptMenuLabel } from "@t3tools/shared/projectScriptsCopy";
-import { msg, useGT, useMessages, select } from "gt-react-native";
+import { mSource, msg, useGT, useMessages, select } from "gt-react-native";
 import { type GroupedResourceLock, resourceOwnersForAction } from "@t3tools/client-runtime/state/resource-lock-grouping";
 import { resourceActionKey } from "@t3tools/shared/resourceActions";
 import * as Dialog from "../../components/ui/Dialog";
@@ -30,7 +30,7 @@ import { useNavigation } from "@react-navigation/native";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { useThreadShell } from "../../state/entities";
 import { useReconciledThreadPullRequests } from "../../state/pull-request-observations";
 import { useEnvironmentScope } from "../../state/session";
@@ -337,7 +337,7 @@ function useThreadGitControlModel(props: ThreadGitMenuProps) {
 
 export function threadTerminalMenu(
   props: ThreadGitControlsProps,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): AppBarMenu | null {
   return buildThreadTerminalMenu({ ...props, scriptLabel: (script) => resourceScriptLabel(script, props, resolve) }, resolve);
 }

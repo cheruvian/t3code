@@ -5,7 +5,7 @@ import * as Stream from "effect/Stream";
 
 // Turns reach orchestration only as `provider_turn.updated` events, so tests read them there.
 export function trackProviderTurns(
-  runtime: Pick<ProviderAdapter.ProviderAdapterV2SessionRuntime, "events">,
+  runtime: Pick<ProviderAdapter.ProviderAdapterSessionRuntime, "events">,
 ) {
   const turns = new Map<string, OrchestrationV2ProviderTurn>();
   const events = runtime.events.pipe(

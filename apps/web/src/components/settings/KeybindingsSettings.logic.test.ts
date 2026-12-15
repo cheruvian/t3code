@@ -1,4 +1,4 @@
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { assert, describe, expect, it } from "vite-plus/test";
 import { STATIC_KEYBINDING_COMMANDS, type ResolvedKeybindingsConfig } from "@t3tools/contracts";
 import {
@@ -7,7 +7,7 @@ import {
   parseKeybindingShortcut,
 } from "@t3tools/shared/keybindings";
 import { resolveShortcutCommand } from "../../keybindings";
-import { type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 import {
   buildKeybindingRows,
@@ -56,7 +56,7 @@ describe("KeybindingsSettings.logic", () => {
     );
     const german = { Custom: "Benutzerdefiniert", Project: "Projekt" };
     const resolve = ((message: string) => {
-      const source = mFallback(message);
+      const source = mSource(message);
       return german[source as keyof typeof german] ?? source;
     }) as MessageResolver;
     const search = (query: string) =>
@@ -74,7 +74,7 @@ describe("KeybindingsSettings.logic", () => {
           { command: "navigation.forward", key: "mod+]" },
         ]),
         "MacIntel",
-      ),
+      ).filter((row) => row.binding !== null),
     );
     expect(groups.map((group) => group.id)).toEqual(["navigation"]);
   });
@@ -145,7 +145,7 @@ describe("KeybindingsSettings.logic", () => {
       { command: "terminal.toggle", key: "mod+j", when: "terminalFocus" },
       { command: "chat.new", key: "mod+esc", when: "terminalFocus" },
     ]);
-    const rows = buildKeybindingRows(bindings);
+    const rows = buildKeybindingRows(bindings).filter((row) => row.binding !== null);
     expect(rows.map(({ command, key, when }) => ({ command, key, when }))).toEqual([
       { command: "chat.new", key: "mod+esc", when: "terminalFocus" },
       { command: "terminal.toggle", key: "mod+esc", when: "terminalFocus" },
@@ -154,9 +154,11 @@ describe("KeybindingsSettings.logic", () => {
     ]);
     expect(new Set(rows.map((row) => row.id)).size).toBe(4);
     expect(rows.find((row) => row.command === "chat.new")?.conflicts).toEqual(["Terminal: Toggle"]);
-    expect(buildKeybindingRows(bindings.slice(1)).map((row) => row.id)).toEqual(
-      rows.map((row) => row.id),
-    );
+    expect(
+      buildKeybindingRows(bindings.slice(1))
+        .filter((row) => row.binding !== null)
+        .map((row) => row.id),
+    ).toEqual(rows.map((row) => row.id));
   });
 
   it("marks only bindings shadowed by later unconditional or matching conditions", () => {
@@ -172,7 +174,7 @@ describe("KeybindingsSettings.logic", () => {
       { command: "chat.new", key: "mod+l", when: "terminalFocus" },
       { command: "terminal.toggle", key: "mod+l" },
     ]);
-    const rows = buildKeybindingRows(bindings, "MacIntel");
+    const rows = buildKeybindingRows(bindings, "MacIntel").filter((row) => row.binding !== null);
     expect(rows.filter((row) => row.previewLabels.length === 0).map((row) => row.binding)).toEqual([
       bindings[8],
       bindings[2],
@@ -193,7 +195,8 @@ describe("KeybindingsSettings.logic", () => {
     for (const command of ["composer.sendAlternate", "composer.sendBackground"] as const) {
       const binding = compileResolvedKeybindingsConfig([{ command, key: "mod+enter" }]);
       const labels = (mode: "enter" | "mod-enter" | "mod-enter-multiline") =>
-        buildKeybindingRows(binding, "Win32", mode)[0]?.previewLabels;
+        buildKeybindingRows(binding, "Win32", mode).find((row) => row.command === command)
+          ?.previewLabels;
       expect(labels("enter")).toEqual(["Ctrl+Enter"]);
       expect(labels("mod-enter")).toEqual(["Ctrl+Shift+Enter"]);
       expect(labels("mod-enter-multiline")).toEqual(["Ctrl+Enter", "Ctrl+Shift+Enter"]);
@@ -220,7 +223,10 @@ describe("KeybindingsSettings.logic", () => {
       compileResolvedKeybindingsConfig([{ command: "chat.new", key: "mod+shift+o" }]),
       "Linux x86_64",
     );
-    const french = (() => "Créer une discussion") as MessageResolver;
+    const french = ((message) =>
+      mSource(message) === "Chat: New"
+        ? "Créer une discussion"
+        : mSource(message)) as MessageResolver;
     for (const query of ["creer", "Cre\u0301er"]) {
       expect(
         filterKeybindingRows(rows, query, null, french, "Linux x86_64").map((row) => row.command),
@@ -310,7 +316,10 @@ describe("KeybindingsSettings.logic", () => {
       ),
     ).toEqual(["chat.newLocal"]);
     expect(
-      filterKeybindingRows(buildKeybindingRows(bindings), "new").map((row) => row.command),
+      filterKeybindingRows(
+        buildKeybindingRows(bindings).filter((row) => row.binding !== null),
+        "new",
+      ).map((row) => row.command),
     ).toEqual(["chat.new", "chat.newLocal", "terminal.new"]);
   });
 
@@ -578,7 +587,7 @@ describe("KeybindingsSettings.logic", () => {
   });
 
   it("reports conflicting shortcuts that share an active when context", () => {
-    const rows = buildKeybindingRows([
+    const config = [
       {
         command: "chat.new",
         shortcut: {
@@ -609,19 +618,21 @@ describe("KeybindingsSettings.logic", () => {
           node: { type: "identifier", name: "terminalFocus" },
         },
       },
-    ] satisfies ResolvedKeybindingsConfig);
+    ] as const satisfies ResolvedKeybindingsConfig;
+    const rows = buildKeybindingRows(config);
+    const chatNew = rows.find((row) => row.command === "chat.new");
 
-    expect(rows[0]?.conflicts).toEqual(["Chat: New Local"]);
+    expect(chatNew?.conflicts).toEqual(["Chat: New Local"]);
     const disabledRows = buildKeybindingRows([
-      rows[0]!.binding,
-      { ...rows[1]!.binding, whenAst: { type: "identifier", name: "false" } },
+      config[0],
+      { ...config[1], whenAst: { type: "identifier", name: "false" } },
     ]);
     expect(disabledRows.find((row) => row.when === "false")?.previewLabels).toEqual([]);
-    expect(disabledRows.map((row) => row.conflicts)).toEqual([[], []]);
+    expect(disabledRows.flatMap((row) => row.conflicts)).toEqual([]);
 
     expect(
       keybindingConflictLabels(rows, {
-        rowId: rows[0]?.id ?? "",
+        rowId: chatNew?.id ?? "",
         key: "mod+n",
         when: "",
       }),

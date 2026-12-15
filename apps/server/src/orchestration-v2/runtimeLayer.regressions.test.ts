@@ -2,7 +2,7 @@ import { CALM_HOST_PRESSURE } from "@t3tools/contracts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
-import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as ServerDrainAdmission from "../serverDrainAdmission.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -33,7 +33,7 @@ import {
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
-import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
+import { limitRecoveryCommand } from "./usageLimitRecovery.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -87,12 +87,16 @@ import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
 
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 
 import * as ThreadMoveService from "./ThreadMoveService.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
-const layerPlatformTest = Layer.merge(
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+
+const layerPlatformTest = Layer.mergeAll(
+  FetchHttpClient.layer,
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
   Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
     resolveLink: () => Effect.die("unused title link"),
@@ -132,10 +136,10 @@ const driver = ProviderDriverKind.make("codex");
 const orchestrationAdapter = {
   instanceId: modelSelection.instanceId,
   driver,
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" }),
   openSession: () => Effect.die("sessions are not used by lifecycle tests"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 const providerInstance = {
   instanceId: modelSelection.instanceId,
   driverKind: driver,
@@ -616,7 +620,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         status: "running" as const,
         cwd: process.cwd(),
         model: modelSelection.model,
-        capabilities: CodexProviderCapabilitiesV2,
+        capabilities: CodexProviderCapabilities,
         createdAt: now,
         updatedAt: now,
         lastError: null,
@@ -663,7 +667,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
       const sessionSpy = vi.spyOn(sessions, "get").mockReturnValue(
         Effect.succeedSome({
           providerSession,
-        } as ProviderAdapter.ProviderAdapterV2SessionRuntime),
+        } as ProviderAdapter.ProviderAdapterSessionRuntime),
       );
       yield* Effect.addFinalizer(() => Effect.sync(() => sessionSpy.mockRestore()));
 
@@ -860,6 +864,8 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2.pipe(
             Effect.provide(
               ProviderEventIngestor.layer.pipe(
+                Layer.provide(ThreadCommandExecutor.layer),
+                Layer.provide(NodeCrypto.layer),
                 Layer.provide(layerTestProviderInstanceRegistry),
                 Layer.provide(IdAllocator.layer),
                 Layer.provide(

@@ -324,9 +324,21 @@ const layerBase: Layer.Layer<
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const scheduledTasks = yield* ScheduledTaskStore.ScheduledTaskStore;
     const liveEvents = yield* PubSub.unbounded<OrchestrationV2StoredEvent>();
+    // Channels per thread, counted rather than set: a released channel can close after its replacement opens.
+    const threadChannelCounts = new Map<ThreadId, number>();
     const liveEventsByThread = yield* RcMap.make({
-      lookup: (_threadId: ThreadId) =>
-        Effect.acquireRelease(PubSub.unbounded<OrchestrationV2StoredEvent>(), PubSub.shutdown),
+      lookup: (threadId: ThreadId) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            threadChannelCounts.set(threadId, (threadChannelCounts.get(threadId) ?? 0) + 1);
+          }).pipe(Effect.andThen(PubSub.unbounded<OrchestrationV2StoredEvent>())),
+          (pubsub) =>
+            Effect.sync(() => {
+              const count = (threadChannelCounts.get(threadId) ?? 1) - 1;
+              if (count > 0) threadChannelCounts.set(threadId, count);
+              else threadChannelCounts.delete(threadId);
+            }).pipe(Effect.andThen(PubSub.shutdown(pubsub))),
+        ),
     });
     const liveEventsByType = new Map<
       OrchestrationV2DomainEvent["type"],
@@ -335,19 +347,27 @@ const layerBase: Layer.Layer<
     const publishLiveEvents =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2StoredEvent>) {
+        if (events.length === 0) return;
         yield* PubSub.publishAll(liveEvents, events);
         for (const [type, pubsub] of liveEventsByType) {
-          yield* PubSub.publishAll(
-            pubsub,
-            events.filter((stored) => stored.event.type === type),
-          );
+          const matched = events.filter((stored) => stored.event.type === type);
+          if (matched.length > 0) yield* PubSub.publishAll(pubsub, matched);
         }
+        if (!events.some((stored) => threadChannelCounts.has(stored.event.threadId))) return;
         // Only subscribers create a channel. Borrow it for this publication if it exists.
-        for (const [threadId, batch] of Map.groupBy(events, (stored) => stored.event.threadId)) {
-          const channel = yield* RcMap.getOption(liveEventsByThread, threadId);
-          if (Option.isSome(channel)) yield* PubSub.publishAll(channel.value, batch);
-        }
-      }, Effect.scoped);
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            for (const [threadId, batch] of Map.groupBy(
+              events,
+              (stored) => stored.event.threadId,
+            )) {
+              if (!threadChannelCounts.has(threadId)) continue;
+              const channel = yield* RcMap.getOption(liveEventsByThread, threadId);
+              if (Option.isSome(channel)) yield* PubSub.publishAll(channel.value, batch);
+            }
+          }),
+        );
+      });
     const runOutcomes = makeRunOutcomeRecorder((threadId) =>
       // One payload row; unlike the shell, it still resolves a deleted child thread.
       projectionStore
@@ -408,7 +428,10 @@ const layerBase: Layer.Layer<
     // Recheck inside the write transaction so stale cleanup cannot erase answers.
     const guardRequestCancellations =
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
-      Effect.fnUntraced(function* (events: ReadonlyArray<OrchestrationV2DomainEvent>, excludeUserInput = false) {
+      Effect.fnUntraced(function* (
+        events: ReadonlyArray<OrchestrationV2DomainEvent>,
+        excludeUserInput = false,
+      ) {
         const staleRequests = new Set<RuntimeRequestId>();
         const staleNodes = new Set<NodeId>();
         for (const event of events) {
@@ -416,7 +439,8 @@ const layerBase: Layer.Layer<
             event.type !== "runtime-request.updated" ||
             event.payload.status !== "cancelled" ||
             (excludeUserInput && event.payload.kind === "user_input")
-          ) continue;
+          )
+            continue;
           const current = yield* projectionStore.getRuntimeRequest(
             event.threadId,
             event.payload.id,
@@ -504,9 +528,10 @@ const layerBase: Layer.Layer<
       },
     ) {
       const userInputGuard = input.guardPendingUserInputSettlements;
-      const guarded = userInputGuard === undefined
-        ? events
-        : yield* guardUserInputSettlements(events, userInputGuard);
+      const guarded =
+        userInputGuard === undefined
+          ? events
+          : yield* guardUserInputSettlements(events, userInputGuard);
       return input.guardPendingRequestCancellations === true
         ? yield* guardRequestCancellations(guarded, userInputGuard !== undefined)
         : guarded;
@@ -1111,9 +1136,7 @@ const layerBase: Layer.Layer<
             };
           }
 
-          const normalized = yield* normalizeEvents(
-            yield* guardRequestWrites(input.events, input),
-          );
+          const normalized = yield* normalizeEvents(yield* guardRequestWrites(input.events, input));
           const storedEvents = yield* eventStore.append({
             ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
             events: normalized,
@@ -1170,7 +1193,17 @@ const layerBase: Layer.Layer<
           FROM orchestration_v2_projection_provider_threads
           WHERE provider_thread_id = ${input.expected.id}
           LIMIT 1
-        `,
+        `.pipe(
+          // Older rows omit optional fields whose schema defaults are applied on read.
+          Effect.flatMap((rows) => {
+            const stored = rows[0]?.payload_json;
+            if (stored === undefined || stored === expectedJson) return Effect.succeed(rows);
+            return ProjectionStore.decodeProviderThreadPayload(stored).pipe(
+              Effect.flatMap(ProjectionStore.encodeProviderThreadPayload),
+              Effect.map((payload_json) => [{ payload_json }]),
+            );
+          }),
+        ),
         expectedJson,
         input.events,
       );

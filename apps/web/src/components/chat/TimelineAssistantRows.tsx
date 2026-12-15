@@ -17,7 +17,7 @@ import { MessageSpeechRateControl } from "./MessageSpeechRateControl";
 import { MessageSpeechSections } from "./MessageSpeechSections";
 import { getMessageSpeechPlayer, messageSpeechSections } from "~/lib/messageSpeech";
 import ChatMarkdown from "../ChatMarkdown";
-import { GitForkIcon, ReplyIcon } from "lucide-react";
+import { GitForkIcon, LayoutGridIcon, ReplyIcon } from "lucide-react";
 import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { Button } from "../ui/button";
@@ -86,8 +86,12 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               previewMarkdownFences
               cwd={ctx.markdownCwd}
               agentDirectories={() =>
-                ctx.threadRef && row.projectedItem
-                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                ctx.threadRef && row.projectedItem && ctx.markdownCwd
+                  ? agentWorkingDirectories(
+                      readThreadTurnItems(ctx.threadRef),
+                      row.projectedItem,
+                      ctx.markdownCwd,
+                    )
                   : []
               }
               threadRef={ctx.threadRef ?? undefined}
@@ -101,6 +105,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               onImageExpand={ctx.onImageExpand}
               speechSections={speechSections}
               renderSpeechSectionActions={renderSpeechSectionActions}
+              mediaSizes={row.message.mediaSizes}
             />
           </AssistantCitationSource>
         </div>
@@ -136,6 +141,26 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         ) : null}
       </div>
     </>
+  );
+}
+
+/** A phone Home Screen widget an agent saved; only the mobile app can place it. */
+export function HomeWidgetTimelineRow() {
+  return (
+    <div className="mx-1 flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5 text-sm">
+      <LayoutGridIcon className="size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0">
+        <p className="font-medium">
+          <T>Home Screen widget</T>
+        </p>
+        <p className="text-muted-foreground text-xs">
+          <T>
+            Home Screen widgets aren't supported on this platform. The next version of the T3 Code
+            phone app can add this widget.
+          </T>
+        </p>
+      </div>
+    </div>
   );
 }
 
@@ -265,38 +290,38 @@ function AssistantMessageMeta({
 
   return (
     <div className={cn("flex w-full min-w-0 items-center gap-2 text-xs tabular-nums", className)}>
-      <div
-        className={cn(
+    <div
+      className={cn(
           "flex min-w-0 items-center gap-2 transition-opacity duration-200",
           alwaysVisible || isLatest
-            ? "opacity-100"
+          ? "opacity-100"
             : "opacity-0 max-sm:opacity-100 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100",
-        )}
-      >
+      )}
+    >
         {projectedItem?.item.type === "assistant_message" ? (
           <AssistantForkButton projectedItem={projectedItem} />
         ) : null}
-        {projectedItem && projectedItem.item.status !== "completed" ? (
-          <AssistantStatusBadge status={projectedItem.item.status} />
-        ) : null}
-        <AssistantCopyButton
-          message={message}
-          showCopyButton={showCopyButton}
-          streaming={copyStreaming}
-        />
+      {projectedItem && projectedItem.item.status !== "completed" ? (
+        <AssistantStatusBadge status={projectedItem.item.status} />
+      ) : null}
+      <AssistantCopyButton
+        message={message}
+        showCopyButton={showCopyButton}
+        streaming={copyStreaming}
+      />
         {!message.streaming && !copyStreaming ? (
           isLatest ? null : (
             <AssistantMessageSpeechActions message={message} />
           )
-        ) : null}
-        {!message.streaming && projectedItem ? (
-          <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
-        ) : null}
-        {!message.streaming && (
-          <SharedTooltipTrigger
-            render={<p className="text-muted-foreground text-xs tabular-nums" />}
-            label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
-          >
+      ) : null}
+      {!message.streaming && projectedItem ? (
+        <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
+      ) : null}
+      {!message.streaming && (
+        <SharedTooltipTrigger
+          render={<p className="text-muted-foreground text-xs tabular-nums" />}
+          label={formatChatTimestampTooltip(message.updatedAt, ctx.timestampFormat, m)}
+        >
             {formatDayAwareTimestamp(
               message.updatedAt,
               ctx.timestampFormat,
@@ -304,8 +329,8 @@ function AssistantMessageMeta({
               undefined,
               m,
             )}
-          </SharedTooltipTrigger>
-        )}
+        </SharedTooltipTrigger>
+      )}
       </div>
       {isLatest ? <LatestReplyPlaybackActions message={message} /> : null}
     </div>

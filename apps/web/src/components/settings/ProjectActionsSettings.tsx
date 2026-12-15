@@ -21,7 +21,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { ChevronDownIcon, PlusIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { useMessages, T, useGT } from "gt-react";
 import { useState } from "react";
 import { useT3ProjectFileState } from "../../hooks/useT3ProjectFileScripts";
 import { textDirection } from "../../textDirection";
@@ -57,6 +57,7 @@ import { useSettingsScope } from "./SettingsScopeContext";
 const ACTION_SETTING_KEYS = ["defaultProjectScripts"] as const;
 
 export function ProjectActionsSettings() {
+  const m = useMessages();
   const gt = useGT();
   const { scope, targets, target } = useSettingsScope();
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -127,12 +128,12 @@ export function ProjectActionsSettings() {
   };
   const importableScripts = (() =>
     t3File.scripts.filter(
-      (fileScript) =>
-        !scripts.some(
-          (script) =>
-            script.command === fileScript.command ||
-            script.name.toLowerCase() === fileScript.name.toLowerCase(),
-        ),
+    (fileScript) =>
+      !scripts.some(
+        (script) =>
+          script.command === fileScript.command ||
+          script.name.toLowerCase() === fileScript.name.toLowerCase(),
+      ),
     ))();
   const importFileScript = async (fileScript: T3ProjectFileScript) => {
     const payload: NewProjectScriptInput = {

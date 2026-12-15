@@ -170,6 +170,34 @@ describe("bounded binary previews", () => {
     }
   });
 
+  it("lays out right-to-left archive entry names right to left", async () => {
+    const src = URL.createObjectURL(
+      await new JSZip()
+        .file("דוח שנתי מפורט לשנה הקודמת.txt", "שלום")
+        .file("readme.txt", "hello")
+        .generateAsync({ type: "blob" }),
+    );
+    try {
+      await using screen = await render(<BinaryViewer src={src} name="docs.zip" kind="archive" />);
+      const names = () => [
+        ...screen.container.querySelectorAll<HTMLSpanElement>("tbody button > span"),
+      ];
+      await vi.waitFor(() => expect(names()).toHaveLength(2), 10_000);
+      const hebrew = names().find((name) => name.textContent?.startsWith("דוח"))!;
+      expect(hebrew.getAttribute("dir")).toBe("rtl");
+      await act(() => hebrew.closest("button")!.click());
+      await vi.waitFor(() =>
+        expect(screen.container.querySelector("pre")?.textContent).toBe("שלום"),
+      );
+      const heading = [...screen.container.querySelectorAll("span")].find(
+        (span) => span.textContent === "דוח שנתי מפורט לשנה הקודמת.txt",
+      );
+      expect(heading?.getAttribute("dir")).toBe("rtl");
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+  });
+
   it("cancels an in-flight disk image member read when leaving it", async () => {
     const transform = async (bytes: Uint8Array<ArrayBuffer>, stream: GenericTransformStream) =>
       new Uint8Array(
@@ -1482,7 +1510,9 @@ it("clears an Office metadata error when the same URL becomes previewable", asyn
   await using screen = await render(
     <OfficeFilePreview src={src} name="report.docx" kind="docx" sizeBytes={51 * 1024 * 1024} />,
   );
-  await vi.waitFor(() => expect(screen.container.textContent).toContain("This file is too large to preview."));
+  await vi.waitFor(() =>
+    expect(screen.container.textContent).toContain("This file is too large to preview."),
+  );
   await screen.rerender(
     <OfficeFilePreview src={src} name="report.docx" kind="docx" sizeBytes={100} />,
   );
@@ -1643,12 +1673,52 @@ describe("document output sanitization", () => {
     expect(doc.querySelector("script,style,iframe,a,[onerror]")).toBeNull();
     expect(html).not.toContain("https://");
   });
+});
 
-  it("keeps ruby readings above their base text", () => {
-    expect(
-      sanitizeDocumentHtml("<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby></p>"),
-    ).toBe("<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby></p>");
+it("numbers a decimal ODT list in decimal inside a Roman-numbered item", async () => {
+  await using screen = await render(
+    <DocumentPages
+      html={`<ol type="i"><li data-odf-prefix="(" data-odf-suffix=")" data-odf-format="i"><p>Outer</p><ol><li data-odf-prefix="" data-odf-suffix=")" data-odf-format="1"><p>Inner</p></li></ol></li></ol>`}
+      name="Lists"
+      output
+    />,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  const item = (format: string) =>
+    frame.contentDocument?.querySelector(`li[data-odf-format="${format}"]`);
+  await vi.waitFor(() => expect(item("1")).toBeTruthy());
+  const counter = (format: string) =>
+    frame.contentWindow!.getComputedStyle(item(format)!).getPropertyValue("--odf-counter");
+  expect(counter("i")).toBe("lower-roman");
+  expect(counter("1")).toBe("decimal");
+});
+
+it("grows a wide output by the horizontal scrollbar its frame paints", async () => {
+  const cells = "<td>wide column</td>".repeat(60);
+  await using screen = await render(
+    <div style={{ width: 900 }}>
+      <DocumentPages html={`<table><tr>${cells}</tr></table>`} name="Output" output />
+    </div>,
+  );
+  const frame = screen.container.querySelector("iframe")!;
+  const body = () => frame.contentDocument!.body;
+  const height = (scrollbar: number) =>
+    `${Math.ceil(body().getBoundingClientRect().height) + scrollbar}px`;
+  await vi.waitFor(() => expect(body().querySelector("table")).not.toBeNull());
+  await vi.waitFor(() => expect(frame.style.height).toBe(height(0)));
+  // Headless Chromium hides scrollbars; stand in for a classic one taking 10px of the frame.
+  const view = frame.contentWindow!;
+  Object.defineProperty(frame.contentDocument!.documentElement, "clientHeight", {
+    get: () => view.innerHeight - 10,
   });
+  frame.parentElement!.style.width = "1000px";
+  await vi.waitFor(() => expect(frame.style.height).toBe(height(10)));
+});
+
+it("keeps ruby readings above their base text", () => {
+  expect(sanitizeDocumentHtml("<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby></p>")).toBe(
+    "<p><ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby></p>",
+  );
 });
 it("keeps an attachment URL when the parent passes a fresh asset object for the same attachment", async () => {
   const url = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
@@ -1761,6 +1831,21 @@ it.each(["draft", "thread"] as const)(
     expect(screen.container.textContent).not.toContain("This file is empty.");
   },
 );
+
+it("lays a long right-to-left attachment name out right to left in the header", async () => {
+  const name = "تقرير المبيعات للربع الأول من السنة المالية الحالية مع ملاحظات الفريق.txt";
+  const file = new Blob(["hello\n"], { type: "text/plain" });
+  await using screen = await render(
+    <div style={{ display: "flex", width: 360 }}>
+      <AttachmentFilePreview name={name} mimeType="text/plain" sizeBytes={file.size} file={file} />
+    </div>,
+  );
+  const title = screen.container.querySelector<HTMLElement>('[aria-current="page"]')!;
+  expect(title.textContent).toBe(name);
+  // The name is cut, so its direction decides which end stays visible.
+  expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+  expect(getComputedStyle(title).direction).toBe("rtl");
+});
 
 it("refreshes authorization and retries a failed streamed attachment", async () => {
   const bad = URL.createObjectURL(new Blob(["invalid\0text"]));

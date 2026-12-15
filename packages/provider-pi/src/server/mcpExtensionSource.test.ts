@@ -141,6 +141,10 @@ describe("Pi orchestration prompt section", () => {
     assert.include(sections.t3_code_orchestration, "Use `delegate_task` for subagents");
     assert.include(sections.t3_code_orchestration, "orchestrator_capabilities");
     assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+
+    bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
+    await start();
+    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
   });
 });
 
@@ -980,19 +984,19 @@ describe("Pi upstream output-budget workaround", () => {
   it.each(["max_tokens", "max_completion_tokens"])(
     "caps %s without changing the conversation or tools",
     async (key) => {
-      const hook = await loadRequestHook();
-      const payload = {
-        model: "moonshotai/kimi-k2.6",
-        messages: [{ role: "user", content: "hello" }],
-        tools: [{ type: "function", function: { name: "read" } }],
-        [key]: 231_969,
-      };
-      const result = hook({ payload }, { model: { provider: "openrouter" } });
-      assert.equal(result?.[key], 32_768);
-      assert.strictEqual(result?.messages, payload.messages);
-      assert.strictEqual(result?.tools, payload.tools);
-      assert.equal(result?.model, payload.model);
-      assert.equal(payload[key], 231_969);
+    const hook = await loadRequestHook();
+    const payload = {
+      model: "moonshotai/kimi-k2.6",
+      messages: [{ role: "user", content: "hello" }],
+      tools: [{ type: "function", function: { name: "read" } }],
+      [key]: 231_969,
+    };
+    const result = hook({ payload }, { model: { provider: "openrouter" } });
+    assert.equal(result?.[key], 32_768);
+    assert.strictEqual(result?.messages, payload.messages);
+    assert.strictEqual(result?.tools, payload.tools);
+    assert.equal(result?.model, payload.model);
+    assert.equal(payload[key], 231_969);
     },
   );
 

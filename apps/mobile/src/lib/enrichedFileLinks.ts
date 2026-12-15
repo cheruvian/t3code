@@ -115,3 +115,27 @@ export function enrichedFileLinks(markdown: string, resolutions?: MarkdownFileRe
     rendered = rendered.slice(0, edit.start) + edit.text + rendered.slice(edit.end);
   return { markdown: rendered, links };
 }
+
+/** Restore each selected link from its own source, including repeated destinations. */
+export function restoreEnrichedFileLinks(
+  markdown: string,
+  links: ReadonlyMap<string, EnrichedFileLink>,
+): string {
+  if (!links.size || !markdown.includes("t3-file://link/")) return markdown;
+  const edits: Array<{ start: number; end: number; text: string }> = [];
+  function visit(node: RootContent) {
+    if (node.type === "link" && node.position) {
+      const file = links.get(node.url);
+      const start = node.position.start.offset;
+      const end = node.position.end.offset;
+      if (file && start !== undefined && end !== undefined)
+        edits.push({ start, end, text: file.source });
+    } else if ("children" in node) {
+      for (const child of node.children) visit(child);
+    }
+  }
+  for (const node of parseMarkdownDocument(markdown, true).children) visit(node);
+  for (const { start, end, text } of edits.reverse())
+    markdown = markdown.slice(0, start) + text + markdown.slice(end);
+  return markdown;
+}

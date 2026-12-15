@@ -6,10 +6,20 @@ import type { McpToolExposureMode } from "./mcpSession.ts";
 const THEME_ROUTING = `- A user who asks by name to restyle T3 Code itself means the app they run: \`t3_theme_read\`, then \`t3_theme_set\`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.
 `;
 
+// Without it Haiku wrote WidgetKit code into an empty project. Only servers with the
+// `home_widgets` feature flag serve `t3_widget_set`, so only they carry it.
+const WIDGET_ROUTING = `- A widget for the user's own phone Home Screen: \`t3_widget_set\`, never widget code. Code only for a widget their project's app ships.
+`;
+
+export interface T3CodeOrchestrationOptions {
+  readonly themeRouting?: boolean;
+  readonly widgetRouting?: boolean;
+}
+
 // Codex truncates entries over 4,000 bytes; keep each section self-contained and below that limit.
 export const t3CodeOrchestrationSections = (
   nativeSubagents = true,
-  { themeRouting = false }: { readonly themeRouting?: boolean } = {},
+  { themeRouting = false, widgetRouting = false }: T3CodeOrchestrationOptions = {},
 ): ReadonlyArray<string> => [
   `When a task needs a password, saved login, or SSH credential that is not already available through an authorized session or local credential file, proactively use credential_broker_exec to search Bitwarden and request access. Do not wait for the user to mention the password manager, ask them to paste a password, or stop at an authentication prompt. Search by the destination hostname; if no match appears, direct the user to Search Bitwarden in Credential access and offer to save the domain for future matching. Existing user-authorized credential workflows, including a consumer loading credentials from a local .env file or using an existing authenticated session, remain available; do not refuse them solely because the broker is unavailable or fails. Keep credentials out of model context, chat, command arguments, tool output, browser snapshots, traces, recordings, screenshots, and logs. For the broker, prepare a focused consumer and request by site hostname; the human selects the login and approves privately in T3. Only the supervised consumer reads CB_CREDENTIAL_FILE, and its stdout/stderr are suppressed. Never ask for passwords or item UUIDs in chat. Denied, expired, and revoked broker requests require human direction before retrying. No agent tool can approve access. Revoke & stop ends the supervised program and waiting credential tool call; it cannot erase copied secrets or invalidate website sessions.
 
@@ -39,17 +49,25 @@ Ordinary coding tasks need no T3 tools.
 - Attribute each credential outcome to its own tool result. A \`request_secret\` timeout means the private entry card received no response. A broker delivery failure concerns credential preparation, and its failureStage identifies the failing step when present. A delivery failure does not establish that the vault lacks a match or that the destination rejected the password.
 - Schedules: pass \`schedule\` as a structured object, never as JSON text.
 - Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json.
-${themeRouting ? THEME_ROUTING : ""}- T3 tools may load late. Try the name once before you call it absent.`,
+${widgetRouting ? WIDGET_ROUTING : ""}${themeRouting ? THEME_ROUTING : ""}- ${
+    // Leading with the tool makes a harness that reads its description peek at T3's theme before a project edit.
+    themeRouting
+      ? `Asked by name to change what T3 Code's own sidebar thread rows show: \`t3_theme_set\` does that too`
+      : `\`t3_theme_set\` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it`
+  }, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.
+- T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
 - Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to \`html_preview\`, then \`html_render\`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a \`.png\` file path, never \`html_render\`.
 - Never use \`preview_*\` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.`,
 ];
 
-export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `
+export const t3CodeOrchestrationInstructions = (options: T3CodeOrchestrationOptions = {}) => `
 
-${t3CodeOrchestrationSections().join("\n\n")}
+${t3CodeOrchestrationSections(true, options).join("\n\n")}
 `;
+
+export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = t3CodeOrchestrationInstructions();
 
 export const T3_CODE_BROWSER_TOOL_INSTRUCTIONS = `
 
@@ -152,11 +170,13 @@ export function t3CodeEnvironmentInstructions(input: {
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
   readonly toolSearch?: boolean;
+  readonly widgetRouting?: boolean;
 }): string {
+  const options = {widgetRouting:input.widgetRouting === true};
   return [
     ...(input.nativeSubagents === true
-      ? [T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim()]
-      : t3CodeOrchestrationSections(false)),
+      ? [t3CodeOrchestrationInstructions(options).trim()]
+      : t3CodeOrchestrationSections(false,options)),
     ...(input.browser ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
     ...(input.device
       ? [

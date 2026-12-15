@@ -194,12 +194,12 @@ interface StreamTrack {
   readonly text: string;
   readonly at: number;
   // Latest snapshot whose text has not all been delivered yet.
-  readonly held: ProviderAdapter.ProviderAdapterV2Event | null;
+  readonly held: ProviderAdapter.ProviderAdapterEvent | null;
   readonly dueAt: number;
   readonly scan: AssistantTextScan;
 }
 
-function streamedMessage(event: ProviderAdapter.ProviderAdapterV2Event): StreamedMessage | null {
+function streamedMessage(event: ProviderAdapter.ProviderAdapterEvent): StreamedMessage | null {
   if (event.type === "message.updated" && event.message.role === "assistant") return event.message;
   if (
     event.type === "turn_item.updated" &&
@@ -210,9 +210,9 @@ function streamedMessage(event: ProviderAdapter.ProviderAdapterV2Event): Streame
 }
 
 function withText(
-  event: ProviderAdapter.ProviderAdapterV2Event,
+  event: ProviderAdapter.ProviderAdapterEvent,
   text: string,
-): ProviderAdapter.ProviderAdapterV2Event {
+): ProviderAdapter.ProviderAdapterEvent {
   if (event.type === "message.updated") return { ...event, message: { ...event.message, text } };
   if (
     event.type === "turn_item.updated" &&
@@ -232,7 +232,7 @@ export function makeAssistantStreamingFilter(
   idleFlushMs = ASSISTANT_IDLE_FLUSH_MS,
 ) {
   const tracks = new Map<string, StreamTrack>();
-  const pending = new Map<string, ProviderAdapter.ProviderAdapterV2Event>();
+  const pending = new Map<string, ProviderAdapter.ProviderAdapterEvent>();
   // Earliest deadline of any held snapshot, or earlier: a newer snapshot only pushes its own
   // deadline later, so the cache stays O(1) per event and is recomputed when it comes due.
   let nextDueAt: number | null = null;
@@ -243,10 +243,10 @@ export function makeAssistantStreamingFilter(
   };
   // What `filter` does with `event` at `now`: the event it delivers and the track it records.
   const plan = (
-    event: ProviderAdapter.ProviderAdapterV2Event,
+    event: ProviderAdapter.ProviderAdapterEvent,
     now: number,
   ): {
-    readonly delivered: ProviderAdapter.ProviderAdapterV2Event | null;
+    readonly delivered: ProviderAdapter.ProviderAdapterEvent | null;
     readonly key?: string;
     /** Recorded under `key`; null forgets the message. */
     readonly track?: StreamTrack | null;
@@ -296,9 +296,9 @@ export function makeAssistantStreamingFilter(
   };
   const controller = {
     filter(
-      event: ProviderAdapter.ProviderAdapterV2Event,
+      event: ProviderAdapter.ProviderAdapterEvent,
       now: number,
-    ): ProviderAdapter.ProviderAdapterV2Event | null {
+    ): ProviderAdapter.ProviderAdapterEvent | null {
       const message = streamedMessage(event);
       if (message !== undefined && message !== null) {
         const pendingKey = `${event.type}:${message.id}`;
@@ -313,12 +313,12 @@ export function makeAssistantStreamingFilter(
       return delivered;
     },
     /** Whether `filter` would deliver nothing for `event` at `now`. Records nothing. */
-    holds: (event: ProviderAdapter.ProviderAdapterV2Event, now: number): boolean =>
+    holds: (event: ProviderAdapter.ProviderAdapterEvent, now: number): boolean =>
       plan(event, now).delivered === null,
     nextIdleFlushAt: (): number | null => nextDueAt,
     /** Returns the held snapshots due by `now` and counts them as delivered. */
-    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> {
-      const due: Array<ProviderAdapter.ProviderAdapterV2Event> = [];
+    takeIdleFlushes(now: number): ReadonlyArray<ProviderAdapter.ProviderAdapterEvent> {
+      const due: Array<ProviderAdapter.ProviderAdapterEvent> = [];
       nextDueAt = null;
       for (const [key, current] of tracks) {
         const event = current.held;
@@ -345,7 +345,7 @@ export function makeAssistantStreamingFilter(
       providerTurnId?: string,
       status: "completed" | "interrupted" | "failed" | "cancelled" = "interrupted",
     ) => {
-      const events: ProviderAdapter.ProviderAdapterV2Event[] = [];
+      const events: ProviderAdapter.ProviderAdapterEvent[] = [];
       for (const [key, event] of pending) {
         if (
           event.type === "turn_item.updated" &&

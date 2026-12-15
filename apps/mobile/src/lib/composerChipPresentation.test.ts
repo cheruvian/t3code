@@ -1,4 +1,4 @@
-import { mFallback } from "gt-react-native";
+import { mSource } from "gt-react-native";
 import { describe, expect, it } from "vite-plus/test";
 import { contextChipPresentation, contextChipAccent } from "./composerChipPresentation";
 it("distinguishes video and pull-request context from generic file and review chips", () => {
@@ -38,7 +38,7 @@ import {
 describe("composerChipSizeSuffix", () => {
   it("shows a file chip's size in the app language", () => {
     const french: MessageResolver = (message, options) =>
-      mFallback(message, options).replace(" KB", " Ko").replace(" MB", " Mo");
+      mSource(message, options).replace(" KB", " Ko").replace(" MB", " Mo");
     expect(composerChipSizeSuffix({ kind: "file", sizeBytes: 12 * 1024 }, french)).toBe("12 Ko");
     expect(composerChipSizeSuffix({ kind: "image", sizeBytes: 3 * 1024 * 1024 }, french)).toBe(
       "3.0 Mo",

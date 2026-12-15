@@ -1,3 +1,5 @@
+import { routineSpan } from "@t3tools/shared/observability";
+import * as References from "effect/References";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest of the ref snapshot already in memory.
 import * as NodeCrypto from "node:crypto";
 import * as Schedule from "effect/Schedule";
@@ -938,7 +940,11 @@ export const make = Effect.gen(function* () {
       latest.revision !== expectedRevision &&
       sameBranchEpoch &&
       sameLocalIdentity(localBefore, latest.local.value);
-    let remote = remoteExit.value;
+    const refsRevision = poll?.refsGeneration ?? latest?.remote?.value?.refsRevision;
+    let remote =
+      remoteExit.value === null || refsRevision === undefined
+        ? remoteExit.value
+        : { ...remoteExit.value, refsRevision };
     if (canUseLatestLocal && latest.revision !== expectedRevision) {
       if (remote?.hasUpstream) {
         const divergence = yield* workflow.upstreamDivergence(cwd);
@@ -1219,6 +1225,7 @@ export const make = Effect.gen(function* () {
 
   const getOrLoadLocalStatus = Effect.fn("VcsStatusBroadcaster.getOrLoadLocalStatus")(function* (
     cwd: string,
+    previousLocal?: CachedVcsStatus["local"],
   ) {
     const watch = yield* readyHeadWatch(cwd);
     const generation = headGenerations.get(cwd);
@@ -1229,7 +1236,7 @@ export const make = Effect.gen(function* () {
       return value;
     };
     const cached = yield* getCachedStatus(cwd);
-    if (cached?.local) {
+    if (cached?.local && cached.local !== previousLocal) {
       if (branchChangesRead.get(cwd) || !wantsBranchChanges(cwd)) {
         if (watch !== undefined && branchConfirmedUnder.get(cwd) === watch) {
           return cached.local.value;
@@ -1918,14 +1925,20 @@ export const make = Effect.gen(function* () {
     pollerActivity.set(cwd, activity);
     yield* Effect.gen(function* () {
       while (true) {
-        const nextDelay = yield* refreshRemoteStatusIfEnabled;
+        const nextDelay = yield* Effect.updateService(
+          refreshRemoteStatusIfEnabled,
+          References.TracerSpanAnnotations,
+          (annotations) => ({ ...annotations, ...routineSpan }),
+        );
         if (nextDelay === null) return;
         yield* Effect.sleep(nextDelay);
       }
     }).pipe(
-      Effect.ensuring(Effect.sync(() => {
-        if (pollerActivity.get(cwd) === activity) pollerActivity.delete(cwd);
-      })),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (pollerActivity.get(cwd) === activity) pollerActivity.delete(cwd);
+        }),
+      ),
     );
   });
 
@@ -2104,6 +2117,8 @@ export const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const cwd = yield* withFileSystem(normalizeCwd(input.cwd));
         if (input.includeRemote !== false) yield* acquireBranchChangesDemand(cwd);
+        const firstSubscriber = !detailedSubscribers.has(cwd);
+        const previousLocal = (yield* getCachedStatus(cwd))?.local;
         const subscription = yield* PubSub.subscribe(changesPubSub);
         yield* Effect.acquireRelease(
           Effect.sync(() => detailedSubscribers.set(cwd, (detailedSubscribers.get(cwd) ?? 0) + 1)),
@@ -2121,7 +2136,10 @@ export const make = Effect.gen(function* () {
             ),
         );
         yield* Effect.acquireRelease(retainHeadWatcher(cwd), () => releaseHeadWatcher(cwd));
-        const loadedLocal = yield* localRefreshLocks.withLock(cwd, getOrLoadLocalStatus(cwd));
+        const loadedLocal = yield* localRefreshLocks.withLock(
+          cwd,
+          getOrLoadLocalStatus(cwd, firstSubscriber ? previousLocal : undefined),
+        );
         const [snapshotRevision, cachedStatus] = yield* cacheCommitLock.withPermit(
           getCachedStatus(cwd).pipe(Effect.map((cached) => [statusRevision, cached] as const)),
         );
@@ -2195,46 +2213,50 @@ export const make = Effect.gen(function* () {
 
         const initial = makeSnapshotEvent(initialLocal, cachedStatus);
         const changes = Stream.fromSubscription(subscription).pipe(
-            Stream.filter((event) => event.cwd === cwd && event.revision > snapshotRevision),
-            Stream.mapEffect((change) => {
-              if (change.preserveRemotePoller) {
-                return Effect.succeed(change);
-              }
-              const event = change.event;
-              return event._tag === "snapshot" || event._tag === "localUpdated"
-                ? syncRemotePollerRetention(event.local).pipe(Effect.as(change))
-                : Effect.succeed(change);
-            }),
-            Stream.filterEffect(({ event }) => {
-              if (event._tag !== "remoteUpdated" || !("remoteRefName" in event)) {
-                return Effect.succeed(true);
-              }
-              return getCachedStatus(cwd).pipe(
-                Effect.map((current) => {
-                  const currentLocal = current?.local?.value;
-                  return (
-                    currentLocal !== undefined &&
-                    currentLocal.refName === event.remoteRefName &&
-                    current?.remote?.remoteIsRepo === currentLocal.isRepo
-                  );
-                }),
-              );
-            }),
+          Stream.filter((event) => event.cwd === cwd && event.revision > snapshotRevision),
+          Stream.mapEffect((change) => {
+            if (change.preserveRemotePoller) {
+              return Effect.succeed(change);
+            }
+            const event = change.event;
+            return event._tag === "snapshot" || event._tag === "localUpdated"
+              ? syncRemotePollerRetention(event.local).pipe(Effect.as(change))
+              : Effect.succeed(change);
+          }),
+          Stream.filterEffect(({ event }) => {
+            if (event._tag !== "remoteUpdated" || !("remoteRefName" in event)) {
+              return Effect.succeed(true);
+            }
+            return getCachedStatus(cwd).pipe(
+              Effect.map((current) => {
+                const currentLocal = current?.local?.value;
+                return (
+                  currentLocal !== undefined &&
+                  currentLocal.refName === event.remoteRefName &&
+                  current?.remote?.remoteIsRepo === currentLocal.isRepo
+                );
+              }),
+            );
+          }),
         );
         const projectedChanges = withBoundedBacklog(changes, {
           first: [toStreamEvent(initial)],
           sinceRevision: snapshotRevision,
           initial,
           apply: (latest, { event }) =>
-            event._tag === "snapshot" ? event :
-            event._tag === "localUpdated" ? { ...latest, local: event.local } :
-            { ...latest, remote: event.remote },
+            event._tag === "snapshot"
+              ? event
+              : event._tag === "localUpdated"
+                ? { ...latest, local: event.local }
+                : { ...latest, remote: event.remote },
           toEvent: ({ event }) => toStreamEvent(event),
           catchUp: (latest) => [toStreamEvent(latest)],
         });
         yield* syncRemotePollerRetention(initialLocal);
         return projectedChanges.pipe(
-          Stream.map((event) => projectStatusEventForSubscriber(event, input.omitWorkingTreeFiles === true)),
+          Stream.map((event) =>
+            projectStatusEventForSubscriber(event, input.omitWorkingTreeFiles === true),
+          ),
         );
       }),
     );

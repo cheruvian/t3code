@@ -1,5 +1,9 @@
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
-import { threadSearchMatchKey, threadSearchSubject, type ThreadSearchShell } from "@t3tools/client-runtime/state/thread-search";
+import {
+  threadSearchMatchKey,
+  threadSearchSubject,
+  type ThreadSearchShell,
+} from "@t3tools/client-runtime/state/thread-search";
 import type { ThreadId } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -21,8 +25,8 @@ import {
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
 import * as React from "react";
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { type M, mSource, msg } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import {
   isAtomCommandInterrupted,
   type AtomCommandResult,
@@ -68,6 +72,10 @@ import { isModelPickerOpen, subscribeToModelPickerVisibility } from "../modelPic
 import { shortcutModifierStore } from "../shortcutModifierState";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
+import {
+  isRecentThreadSwitcherOpen,
+  subscribeToRecentThreadSwitcherOpen,
+} from "./recentThreads/recentThreadVisitsStore";
 
 export function shouldNavigateAfterThreadPark(input: {
   readonly threadKey: string;
@@ -717,9 +725,10 @@ export function planSidebarThreadDrop(input: {
     return { kind: "none" };
   }
   // With an heir, a drop that keeps the thread order still writes keys: see `arrange`.
-  const writable = target.section === "active"
-    ? (input.activeReorderableKeys ?? reorderableKeys)
-    : reorderableKeys;
+  const writable =
+    target.section === "active"
+      ? (input.activeReorderableKeys ?? reorderableKeys)
+      : reorderableKeys;
   const arrange = (
     order: readonly string[],
     keysById: ReadonlyMap<string, string | null | undefined>,
@@ -983,10 +992,13 @@ export async function deleteSelectedThreadEntries<
   return { deletedThreadKeys, firstFailure };
 }
 
-export function buildBulkTitleRegenerationContextMenuItem(input: {
-  supportedCount: number;
-  actionableCount: number;
-}): ContextMenuItem<"regenerate-title"> | null {
+export function buildBulkTitleRegenerationContextMenuItem(
+  input: {
+    supportedCount: number;
+    actionableCount: number;
+  },
+  m: M,
+): ContextMenuItem<"regenerate-title"> | null {
   if (input.supportedCount === 0) return null;
   if (input.actionableCount === 0) {
     return {
@@ -1002,9 +1014,12 @@ export function buildBulkTitleRegenerationContextMenuItem(input: {
 }
 
 /** Bulk unpin follows the same "count only what the action will touch" rule as title regeneration: on a mixed selection the label counts the pinned rows alone, and the item disappears when nothing selected is pinned. */
-export function buildBulkUnpinContextMenuItem(input: {
-  pinnedCount: number;
-}): ContextMenuItem<"unpin"> | null {
+export function buildBulkUnpinContextMenuItem(
+  input: {
+    pinnedCount: number;
+  },
+  m: M = mSource,
+): ContextMenuItem<"unpin"> | null {
   if (input.pinnedCount === 0) return null;
   return { id: "unpin", label: m(msg`Unpin (${{ count: input.pinnedCount }})`) };
 }
@@ -1110,6 +1125,7 @@ function subscribeToThreadJumpHintInputs(listener: () => void): () => void {
   const unsubscribeTerminals = useTerminalUiStateStore.subscribe(listener);
   const unsubscribeRightPanels = useRightPanelStore.subscribe(listener);
   const unsubscribeModelPicker = subscribeToModelPickerVisibility(listener);
+  const unsubscribeSwitcher = subscribeToRecentThreadSwitcherOpen(listener);
   return () => {
     unsubscribeHold();
     unsubscribeModifiers();
@@ -1117,12 +1133,14 @@ function subscribeToThreadJumpHintInputs(listener: () => void): () => void {
     unsubscribeTerminals();
     unsubscribeRightPanels();
     unsubscribeModelPicker();
+    unsubscribeSwitcher();
   };
 }
 
 /**
  * Thread jump hints appear once the jump modifier has been held for a moment,
- * so a quick shortcut never flashes them, and hide as soon as it is released.
+ * so a quick shortcut never flashes them, and hide as soon as it is released or
+ * the recent threads switcher opens.
  * The snapshot is the visibility itself, so a quick shortcut never re-renders the caller.
  */
 export function useThreadJumpHintsVisible(
@@ -1133,6 +1151,7 @@ export function useThreadJumpHintsVisible(
     subscribeToThreadJumpHintInputs,
     () =>
       threadJumpModifierHold.getSnapshot() &&
+      !isRecentThreadSwitcherOpen() &&
       shouldShowThreadJumpHintsForModifiers(shortcutModifierStore.getSnapshot(), keybindings, {
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),
@@ -1152,8 +1171,10 @@ export function resolveThreadLastVisitedAt(
 }
 
 export function hasUnseenCompletion(thread: Partial<ThreadStatusInput>): boolean {
-  return thread.latestRun != null &&
-    hasSharedUnseenCompletion({ ...thread, latestRun: thread.latestRun });
+  return (
+    thread.latestRun != null &&
+    hasSharedUnseenCompletion({ ...thread, latestRun: thread.latestRun })
+  );
 }
 
 export function hasUnreadAssistantMessage(input: {
@@ -1167,7 +1188,7 @@ export function hasUnreadAssistantMessage(input: {
   );
 }
 
-export function resolveSidebarV2UnreadState(input: {
+export function resolveSidebarUnreadState(input: {
   thread: ThreadStatusInput;
   latestAssistantMessageId: string | null | undefined;
   lastReadAssistantMessageId: string | undefined;
@@ -1425,7 +1446,7 @@ export function resolveSidebarRowStatus(
 /** What the window title says the open thread is doing, in the words its announcer uses. */
 export function resolveWindowTitleThreadStatus(
   thread: ThreadListStatusInput,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string | null {
   // A guest waiting doesn't hide that the agent is still working.
   switch (resolveThreadListStatus({ ...thread, pendingGuestMessageCount: 0 })) {
@@ -1496,7 +1517,7 @@ export function groupSidebarThreadsByProject<
   return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
 }
 
-export type SidebarV2TopStatusKind =
+export type SidebarTopStatusKind =
   | "approval"
   | "done"
   | "failed"
@@ -1507,11 +1528,11 @@ export type SidebarV2TopStatusKind =
   | "woke"
   | "working";
 
-export function resolveSidebarV2TopStatus(input: {
+export function resolveSidebarTopStatus(input: {
   readonly status: SidebarThreadStatus;
   readonly isUnread: boolean;
   readonly isWoke: boolean;
-}): SidebarV2TopStatusKind | null {
+}): SidebarTopStatusKind | null {
   if (input.status === "working") {
     return "working";
   }
@@ -1533,7 +1554,7 @@ export function resolveSidebarV2TopStatus(input: {
   return input.isUnread ? "done" : null;
 }
 
-export function shouldShowSidebarV2Duration(status: SidebarThreadStatus): boolean {
+export function shouldShowSidebarDuration(status: SidebarThreadStatus): boolean {
   return status === "working";
 }
 
@@ -1767,12 +1788,6 @@ export function resolveThreadStatusPill(input: {
     pulse: false,
   };
   if (thread.runtime?.status === "running" && thread.blockedOnThreadWait === true) return waiting;
-  if (
-    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
-    !hasUnreadMonitorCompletion(thread)
-  )
-    return waiting;
-
   // A failed run goes to the inbox even while background work holds the thread.
   if (hasUnseenRunFailure(thread)) {
     return {
@@ -1783,7 +1798,11 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
+  if (
+    backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? []) &&
+    !hasUnreadMonitorCompletion(thread)
+  )
+    return waiting;
 
   const hasPlanReadyPrompt =
     !thread.hasPendingUserInput &&
@@ -1933,7 +1952,7 @@ export function sortLogicalProjectsForSidebar<
   );
 }
 
-export function sortSidebarV2ProjectGroups<
+export function sortSidebarProjectGroups<
   TProject extends LogicalSidebarProject,
   TThread extends ScopedSidebarThread &
     Pick<SidebarThreadSummary, "environmentId" | "id" | "lineage">,

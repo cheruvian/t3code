@@ -7,6 +7,9 @@ import { parseMarkdown } from "react-native-enriched-markdown/src/web/parseMarkd
 import type { ASTNode } from "react-native-enriched-markdown/src/web/types";
 
 const harness = vi.hoisted(() => ({ platform: "ios", copy: vi.fn() }));
+vi.mock("../lib/composerContextClipboard", () => ({ attachComposerContextClipboard: vi.fn() }));
+vi.mock("../lib/clipboardWriteObserver", () => ({ notifyClipboardWriteStart: vi.fn() }));
+vi.mock("./selectionCopyComposerContext", () => ({ writeCopiedSelectionComposerContext: vi.fn() }));
 vi.mock("react-native", () => ({
   get Platform() {
     return { OS: harness.platform };
@@ -20,6 +23,7 @@ vi.mock("react-native", () => ({
   ActionSheetIOS: {},
   Share: {},
 }));
+
 vi.mock("./MermaidCodeBlock", () => ({ MermaidCodeBlock: "NativeMermaidCodeBlock" }));
 vi.mock("./HighlightedCodeBlock", () => ({ HighlightedCodeBlock: "NativeHighlightedCodeBlock" }));
 vi.mock("../components/ui/Dialog", () => ({ alert: () => {} }));
@@ -257,8 +261,8 @@ it("routes file presses to the owning host and retains per-occurrence source for
   }>;
   await act(async () => menu.find((item) => item.text === "Copy link")!.onPress());
   expect(harness.copy).toHaveBeenCalledWith("/host/tree/report.md");
-  expect(native.props.selectionClipboard.linkTextByUrl).toEqual({
-    [urls[0]!]: "[reads **the input**](tree/report.md)",
-    [urls[1]!]: "[checks `the output`](tree/report.md)",
-  });
+  await act(async () =>
+    native.props.onSelectionCopy({ format: "markdown", text: native.props.markdown }),
+  );
+  expect(harness.copy).toHaveBeenLastCalledWith(markdown);
 });

@@ -16,7 +16,7 @@ import {
 import * as DateTime from "effect/DateTime";
 
 import { rehomeThreadMoveHistory } from "./ThreadMoveHistory.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 
 describe("rehomeThreadMoveHistory", () => {
   it("removes source ownership and terminalizes live records", () => {
@@ -41,7 +41,7 @@ describe("rehomeThreadMoveHistory", () => {
           status: "running",
           cwd: "/source/worktree",
           model: "gpt-6",
-          capabilities: CodexProviderCapabilitiesV2,
+          capabilities: CodexProviderCapabilities,
           createdAt: occurredAt,
           updatedAt: occurredAt,
           lastError: null,

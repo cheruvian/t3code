@@ -5,7 +5,7 @@ import type {
   VcsStatusResult,
 } from "@t3tools/contracts";
 import { type ChangeRequestTerminology, sourceControlClients } from "../sourceControlClients.ts";
-import { mFallback, msg, select, part } from "gt-i18n";
+import { mSource, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 export type GitActionIconName = "commit" | "push" | "pr";
@@ -66,7 +66,7 @@ export function buildMenuItems(
   status: GitActionStatus | null,
   isBusy: boolean,
   hasOriginRemote = true,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): GitActionMenuItem[] {
   if (!status) return [];
   if (hasUnknownRemoteStatus(status)) {
@@ -147,7 +147,7 @@ export function resolveQuickAction(
   isBusy: boolean,
   isDefaultBranch = false,
   hasOriginRemote = true,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): GitQuickAction {
   if (isBusy) {
     return {
@@ -362,7 +362,7 @@ export function getGitActionDisabledReason(
     isBusy: boolean;
     hasOriginRemote: boolean;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null {
   const { item, gitStatus, isBusy, hasOriginRemote } = input;
   if (!item.disabled) return null;
@@ -501,7 +501,7 @@ export function resolveDefaultBranchActionDialogCopy(
     includesCommit: boolean;
     terminology: ChangeRequestTerminology;
   },
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): DefaultBranchActionDialogCopy {
   const branchLabel = input.branchName;
   const { shortLabel, shortLabelWithArticle } = input.terminology;

@@ -1,3 +1,10 @@
+import { ThreadToolkit } from "./thread/tools.ts";
+const decodeThreadSearchResult = Schema.decodeUnknownEffect(
+  ThreadToolkit.tools.t3_thread_search.successSchema,
+);
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts";
+import type * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as AnalyticsService from "../../telemetry/AnalyticsService.ts";
 import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 import * as DateTime from "effect/DateTime";
@@ -29,7 +36,7 @@ import * as ThreadViewers from "../../orchestration-v2/ThreadViewers.ts";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import * as Layer from "effect/Layer";
-import * as HandoffTestkit from "../../peer/handoff/ThreadHandoff.testkit.ts";
+import { ThreadHandoff as HandoffService } from "../../peer/handoff/ThreadHandoff.ts";
 import * as Schema from "effect/Schema";
 import { McpAttachmentInput } from "./attachment/input.ts";
 import { McpSchema, McpServer } from "effect/ai";
@@ -1189,7 +1196,7 @@ it.effect("hides act-as-caller tools from a client caller", () =>
         Layer.provide(
           Layer.merge(
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            HandoffTestkit.layerUnused,
+            Layer.mock(HandoffService)({}),
           ),
         ),
       ),
@@ -1270,7 +1277,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
         Layer.provide(
           Layer.merge(
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            HandoffTestkit.layerUnused,
+            Layer.mock(HandoffService)({}),
           ),
         ),
       ),
@@ -1479,7 +1486,7 @@ it.effect.each([
           Layer.provide(
             Layer.merge(
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              HandoffTestkit.layerUnused,
+              Layer.mock(HandoffService)({}),
             ),
           ),
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
@@ -1552,7 +1559,7 @@ it.effect(
           Layer.provide(
             Layer.merge(
               Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-              HandoffTestkit.layerUnused,
+              Layer.mock(HandoffService)({}),
             ),
           ),
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
@@ -1659,7 +1666,7 @@ it.effect("discovers workflow stop targets and requires orchestration capability
         Layer.provide(
           Layer.merge(
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            HandoffTestkit.layerUnused,
+            Layer.mock(HandoffService)({}),
           ),
         ),
       ),

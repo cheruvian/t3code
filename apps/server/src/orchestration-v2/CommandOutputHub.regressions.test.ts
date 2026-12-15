@@ -42,7 +42,7 @@ const layerTestEventSink = EventSink.layer.pipe(
 );
 const layerTest = Layer.mergeAll(
   layerTestEventSink,
-  IdAllocator.layer,
+  IdAllocator.layer.pipe(Layer.provide(NodeCrypto.layerSecureRandom)),
   CommandOutputHub.layer.pipe(Layer.provide(Layer.merge(layerTestEventSink, layerTestStores))),
 );
 

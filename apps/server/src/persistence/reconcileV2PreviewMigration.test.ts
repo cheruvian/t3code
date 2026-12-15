@@ -58,9 +58,10 @@ it.effect("appends upstream migrations to the published fork ledger", () =>
 
     const applied = yield* runMigrations();
 
-    assert.lengthOf(applied, 23);
+    assert.lengthOf(applied, 28);
     assert.deepStrictEqual(applied[0], [136, "WorkflowOpenedRunReceipts"]);
-    assert.deepStrictEqual(applied.at(-1), [158, "ScheduledTaskSendMode"]);
+    assert.deepStrictEqual(applied[22], [158, "ScheduledTaskSendMode"]);
+    assert.deepStrictEqual(applied.at(-1), [163, "HomeWidgetInlineWorkOutput"]);
     assert.deepStrictEqual((yield* readLedger).slice(0, original.length), original);
     const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(scheduled_tasks)`;
     assert.include(columns.map(({ name }) => name), "send_mode");
@@ -103,33 +104,33 @@ describe("V2 preview upgrade", () => {
   it.effect.each([false, true])(
     "upgrades preview migration 54 with index cleanup %s",
     (withIndexes) =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
         yield* seedPublishedPrefix;
-        yield* Migrator.make({})({
-          loader: Migrator.fromRecord({
-            "53_PullRequestFilesViewed": PullRequestFilesViewed,
-            "54_OrchestrationV2": OrchestrationV2,
-            ...(withIndexes
-              ? { "55_RemoveRedundantProjectionIndexes": RemoveRedundantProjectionIndexes }
-              : {}),
-          }),
-        });
-        yield* runMigrations();
-        assert.deepStrictEqual(yield* runMigrations(), []);
-        const history = yield* sql<{
-          readonly migration_id: number;
-          readonly name: string;
-        }>`SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id`;
-        assert.deepStrictEqual(
-          history.map((row) => [row.migration_id, row.name] as const),
-          migrationManifest,
-        );
-        const columns = yield* sql<{
-          readonly name: string;
-        }>`PRAGMA table_info(projection_threads)`;
-        assert.ok(columns.some((column) => column.name === "auto_settle_disabled_at"));
-      }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
+      yield* Migrator.make({})({
+        loader: Migrator.fromRecord({
+          "53_PullRequestFilesViewed": PullRequestFilesViewed,
+          "54_OrchestrationV2": OrchestrationV2,
+          ...(withIndexes
+            ? { "55_RemoveRedundantProjectionIndexes": RemoveRedundantProjectionIndexes }
+            : {}),
+        }),
+      });
+      yield* runMigrations();
+      assert.deepStrictEqual(yield* runMigrations(), []);
+      const history = yield* sql<{
+        readonly migration_id: number;
+        readonly name: string;
+      }>`SELECT migration_id, name FROM effect_sql_migrations ORDER BY migration_id`;
+      assert.deepStrictEqual(
+        history.map((row) => [row.migration_id, row.name] as const),
+        migrationManifest,
+      );
+      const columns = yield* sql<{
+        readonly name: string;
+      }>`PRAGMA table_info(projection_threads)`;
+      assert.ok(columns.some((column) => column.name === "auto_settle_disabled_at"));
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
   );
 
   it.effect("rolls back schema and ledger together on failure and can retry", () =>

@@ -17,13 +17,13 @@ import {
   buildBulkUnpinContextMenuItem,
   deleteSelectedThreadEntries,
   filterSidebarProjectScopeItems,
-  filterSidebarV2VisibleThreads,
+  filterSidebarVisibleThreads,
   getFallbackThreadIdAfterDelete,
   getProjectSortTimestamp,
   getSidebarForkParentThreadId,
   hasUnseenCompletion,
   hasUnreadAssistantMessage,
-  resolveSidebarV2UnreadState,
+  resolveSidebarUnreadState,
   isContextMenuPointerDown,
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
@@ -35,13 +35,13 @@ import {
   resolveSidebarThreadSection,
   resolveSidebarRowAccessibility,
   resolveSidebarThreadStatus,
-  resolveSidebarV2TopStatus,
+  resolveSidebarTopStatus,
   resolveThreadLastVisitedAt,
   resolveThreadStatusPill,
   resolveWorkingStartedAt,
   pullRequestMatchesSearchQuery,
   searchSidebarThreads,
-  shouldShowSidebarV2Duration,
+  shouldShowSidebarDuration,
   shouldRecedeSidebarThread,
   sortLogicalProjectsForSidebar,
   resolveSidebarDropTarget,
@@ -297,7 +297,7 @@ describe("sidebar thread lineage helpers", () => {
     });
 
     expect(
-      filterSidebarV2VisibleThreads(
+      filterSidebarVisibleThreads(
         [root, subagent, fork, archived, otherProject],
         new Set([`${environmentId}:${projectId}`]),
         new Set([`${subagent.environmentId}:${subagent.id}`]),
@@ -390,7 +390,7 @@ describe("assistant-message unread state", () => {
         lastVisitedAt: "2026-03-09T10:20:00.000Z",
       });
       expect(
-        resolveSidebarV2UnreadState({
+        resolveSidebarUnreadState({
           thread,
           latestAssistantMessageId,
           lastReadAssistantMessageId: latestAssistantMessageId ?? undefined,
@@ -718,14 +718,14 @@ describe("resolveSidebarThreadStatus", () => {
   });
 
   it("keeps a waiting runtime visible ahead of unread and woke presentation", () => {
-    expect(resolveSidebarV2TopStatus({ status: "waiting", isUnread: true, isWoke: true })).toBe(
+    expect(resolveSidebarTopStatus({ status: "waiting", isUnread: true, isWoke: true })).toBe(
       "waiting",
     );
   });
 
   it("keeps Waiting static while Working shows elapsed duration", () => {
-    expect(shouldShowSidebarV2Duration("waiting")).toBe(false);
-    expect(shouldShowSidebarV2Duration("working")).toBe(true);
+    expect(shouldShowSidebarDuration("waiting")).toBe(false);
+    expect(shouldShowSidebarDuration("working")).toBe(true);
   });
 });
 
@@ -2389,7 +2389,7 @@ describe("unseen completion with background work", () => {
 
     expect(isUnread).toBe(true);
     expect(status).toBe(expected.status);
-    expect(resolveSidebarV2TopStatus({ status, isUnread, isWoke: false })).toBe(expected.topStatus);
+    expect(resolveSidebarTopStatus({ status, isUnread, isWoke: false })).toBe(expected.topStatus);
     expect(
       shouldRecedeSidebarThread({
         status,

@@ -1,8 +1,7 @@
 import { OptionsDialogHost, showOptionsDialog } from "./OptionsDialogHost";
-import { msg } from "gt-react-native";
+import { getMessages, msg } from "gt-react-native";
 import { Alert, type AlertButton } from "react-native";
 
-import { m } from "../../i18n/messages";
 import type { ConfirmDialogRequest, TextInputDialogRequest } from "./Dialog.types";
 
 export type { ConfirmDialogRequest, TextInputDialogRequest } from "./Dialog.types";
@@ -11,11 +10,13 @@ export function alert(...args: Parameters<typeof Alert.alert>): void {
   Alert.alert(...args);
 }
 
-export function choose(title: string, choices: readonly AlertButton[]): void {
+export async function choose(title: string, choices: readonly AlertButton[]): Promise<void> {
+  const m = await getMessages();
   Alert.alert(title, undefined, [...choices, { text: m(msg("Cancel")), style: "cancel" }]);
 }
 
-export function confirm(request: ConfirmDialogRequest): void {
+export async function confirm(request: ConfirmDialogRequest): Promise<void> {
+  const m = await getMessages();
   if (request.options?.length) {
     showOptionsDialog(request);
     return;
@@ -30,7 +31,8 @@ export function confirm(request: ConfirmDialogRequest): void {
   ]);
 }
 
-export function prompt(request: TextInputDialogRequest): void {
+export async function prompt(request: TextInputDialogRequest): Promise<void> {
+  const m = await getMessages();
   Alert.prompt(
     request.title,
     request.message,

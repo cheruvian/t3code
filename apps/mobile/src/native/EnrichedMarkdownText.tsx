@@ -1,4 +1,4 @@
-import { ENRICHED_INLINE_FILE_LINK_REGEX } from "../lib/enrichedLinkPresentation";
+import { enrichedFileLinks, restoreEnrichedFileLinks } from "../lib/enrichedFileLinks";
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   markdownForNativeRendering,
@@ -32,6 +32,7 @@ import type { SelectableMarkdownTextProps } from "./SelectableMarkdownText.types
 
 import { useAppearancePreferences } from "../features/settings/appearance/AppearancePreferencesProvider";
 import { Menu } from "../components/ui/Menu";
+import { inlineCodeFileLinkRegexFor } from "@t3tools/shared/markdownLinks";
 import { useEnrichedLinkVariants } from "./useEnrichedLinkVariants";
 import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";
@@ -281,13 +282,20 @@ function EnrichedMarkdownDocument(
     }),
     [gt],
   );
+  const fileLinks = useMemo(
+    () => enrichedFileLinks(props.markdown, props.fileResolutions),
+    [props.markdown, props.fileResolutions],
+  );
   const { markdown: normalizedMarkdown, fileHrefs } = useMemo(() => {
+    const fileLink = props.fileResolutions
+      ? undefined
+      : inlineCodeFileLinkRegexFor(props.windowsDrivePaths);
     if (!fileEmbedLabel) {
       return {
         markdown: markdownWithTextDirection(
           markdownForNativeRendering(
-            props.markdown,
-            ENRICHED_INLINE_FILE_LINK_REGEX,
+            fileLinks.markdown,
+            fileLink,
             props.authoredImagePaths !== false,
           ),
           mathEnabled,
@@ -297,16 +305,23 @@ function EnrichedMarkdownDocument(
     }
     const content = markdownWithInlineFileLinks(
       props.authoredImagePaths === false
-        ? markdownWithHtml(props.markdown)
-        : markdownForNativeParsing(props.markdown),
-      ENRICHED_INLINE_FILE_LINK_REGEX,
+        ? markdownWithHtml(fileLinks.markdown)
+        : markdownForNativeParsing(fileLinks.markdown),
+      fileLink,
     );
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
     return {
       ...files,
       markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
     };
-  }, [props.markdown, props.authoredImagePaths, fileEmbedLabel, mathEnabled]);
+  }, [
+    fileLinks.markdown,
+    props.authoredImagePaths,
+    fileEmbedLabel,
+    mathEnabled,
+    props.windowsDrivePaths,
+    props.fileResolutions,
+  ]);
   const mermaid = useMemo(
     () =>
       Platform.OS === "web"
@@ -344,14 +359,21 @@ function EnrichedMarkdownDocument(
   const linkUrls = textLinkKey
     ? [...new Set([...parsedLinkUrls, ...textLinkKey.split("\n")])]
     : parsedLinkUrls;
-  const { linkVariants, linkPillContent } = useEnrichedLinkVariants(linkUrls, props, fileHrefs);
+  const { linkVariants, linkPillContent } = useEnrichedLinkVariants(
+    linkUrls,
+    props,
+    fileHrefs,
+    fileLinks.links,
+  );
   const linkRecognition = useMemo(() => ({ text: textLinkRegex ?? undefined }), [textLinkRegex]);
   const [activeMenu, setActiveMenu] = useState<{
     url: string;
     menu: NonNullable<ReturnType<NonNullable<typeof props.fileContextMenu>>>;
   } | null>(null);
   const { fileContextMenu, onFileContextMenuAction } = props;
+  const targetHref = (url: string) => fileLinks.links.get(url)?.href ?? url;
   const onLinkPress = (url: string) => {
+    url = targetHref(url);
     const model = enrichedModelReference(url, props.models);
     if (model) {
       Dialog.alert(model.label, enrichedModelDetails(model));
@@ -372,6 +394,7 @@ function EnrichedMarkdownDocument(
       : undefined;
   };
   const performMenuAction = (url: string, actionId: string) => {
+    url = targetHref(url);
     if (actionId === "enriched-open-link") onLinkPress(url);
     else if (actionId === "enriched-copy-link") copyTextWithHaptic(url);
     else if (actionId === "enriched-share-link") void Share.share({ message: url });
@@ -382,8 +405,8 @@ function EnrichedMarkdownDocument(
       ? Object.fromEntries(
           linkUrls.map((url) => {
             const menu = modelContextMenu(url) ??
-              fileContextMenu?.(url) ?? {
-                title: url,
+              fileContextMenu?.(targetHref(url)) ?? {
+                title: targetHref(url),
                 actions: [
                   { id: "enriched-open-link", title: gt`Open link` },
                   { id: "enriched-copy-link", title: gt`Copy link` },
@@ -407,13 +430,18 @@ function EnrichedMarkdownDocument(
   );
   const onSelectionCopy = (event: SelectionCopyEvent) => {
     notifyClipboardWriteStart();
-    if (contextClipboardFragment) {
+    if (event.format === "imageUrls") return;
+    const text = restoreEnrichedFileLinks(event.text, fileLinks.links);
+    if (
+      contextClipboardFragment &&
       writeCopiedSelectionComposerContext(
-        event,
+        { ...event, text },
         contextClipboardFragment,
-        attachComposerContextClipboard,
-      );
-    }
+        (value, fragment) => attachComposerContextClipboard(value, fragment, event.text),
+      )
+    )
+      return;
+    if (text !== event.text) copyTextWithHaptic(text);
   };
   const { fontScale } = useWindowDimensions();
   const baseMarkdownStyle = useMemo(() => {
@@ -467,8 +495,8 @@ function EnrichedMarkdownDocument(
       Platform.OS === "android" && props.fileContextMenu
         ? ({ url }: { url: string }) => {
             const menu = modelContextMenu(url) ??
-              props.fileContextMenu?.(url) ?? {
-                title: url,
+              props.fileContextMenu?.(targetHref(url)) ?? {
+                title: targetHref(url),
                 actions: [
                   { id: "enriched-open-link", title: gt`Open link` },
                   { id: "enriched-copy-link", title: gt`Copy link` },
@@ -538,7 +566,8 @@ function EnrichedMarkdownDocument(
               : undefined
           }
           copyLinksAs={
-            contextClipboardFragment || linkUrls.some((url) => enrichedSkillReference(url, props.skills))
+            contextClipboardFragment ||
+            linkUrls.some((url) => enrichedSkillReference(url, props.skills))
               ? "markdown"
               : undefined
           }
