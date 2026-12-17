@@ -186,6 +186,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly allowUnpinnedReorder?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
+  /** Automatic ordering for the active list outside project folders and the Working shelf. */
+  readonly sortActive?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly overrideThread?:
     | ((
@@ -269,7 +271,8 @@ export function partitionThreadList<T extends PartitionableThread>(
       ? sortWorkingThreadsBySend(active)
       : workingShelfEnabled
         ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
-        : sortActiveThreadsByOrderKey(active, input.allowUnpinnedReorder, visibleThreads),
+        : (input.sortActive?.(active) ??
+          sortActiveThreadsByOrderKey(active, input.allowUnpinnedReorder, visibleThreads)),
     true,
   );
   const workingThreads = adjacentGroupMembers(sortWorkingThreadsBySend(working), true);

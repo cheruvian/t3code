@@ -231,6 +231,68 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
   });
 }
 
+it("orders compact inbox rows by the selected timestamp when an older turn finishes", async () => {
+  using stack = new DisposableStack();
+  const previous = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previous));
+  const proj = project("active");
+  const at = (hour: number) => `2026-01-01T0${hour}:00:00.000Z`;
+  const threads = [1, 2, 3].map((hour) => ({
+    ...threadShell(proj.id, hour),
+    createdAt: at(hour),
+    latestUserAuthoredMessageAt: at(hour),
+  }));
+  vi.mocked(useProjects).mockReturnValue([proj]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+  stack.defer(() => {
+    vi.mocked(useProjects).mockReset();
+    vi.mocked(useQuietThreadShells).mockReset();
+    vi.mocked(useThreadRouteTarget).mockReset();
+  });
+  const sidebar = (sidebarThreadSortOrder: "activity" | "updated_at" | "created_at") => {
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarCompactMode: true,
+      sidebarWorkingShelfEnabled: false,
+      sidebarAllowUnpinnedReorder: false,
+      sidebarThreadSortOrder,
+    });
+    return (
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>
+    );
+  };
+  await using screen = await render(sidebar("activity"));
+  const order = () =>
+    Array.from(screen.container.querySelectorAll('[data-sidebar-row*="thread-"]'), (row) =>
+      row.getAttribute("data-sidebar-row")?.split("thread-").at(-1),
+    );
+  expect(order()).toEqual(["3", "2", "1"]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    {
+      ...threads[0]!,
+      latestRun: {
+        runId: RunId.make("finished"),
+        status: "completed",
+        requestedAt: at(1),
+        startedAt: at(1),
+        completedAt: at(5),
+        assistantMessageId: null,
+      },
+    },
+    { ...threads[1]!, latestUserAuthoredMessageAt: at(4) },
+    threads[2]!,
+  ]);
+  await screen.rerender(sidebar("activity"));
+  expect(order()).toEqual(["1", "2", "3"]);
+  await screen.rerender(sidebar("updated_at"));
+  expect(order()).toEqual(["2", "3", "1"]);
+  await screen.rerender(sidebar("created_at"));
+  expect(order()).toEqual(["3", "2", "1"]);
+});
+
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {

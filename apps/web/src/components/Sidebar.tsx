@@ -241,6 +241,7 @@ import {
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
   sidebarThreadKeyAtY,
+  sortThreadsForSidebar,
   useSnoozeWakeClock,
   threadShortcutContext,
   useThreadJumpHintsVisible,
@@ -757,6 +758,9 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     allowUnpinnedReorder: input.allowUnpinnedReorder,
     workingShelfEnabled,
     sortActiveBySend,
+    sortActive: input.allowUnpinnedReorder
+      ? undefined
+      : (active) => sortThreadsForSidebar(active, input.sortOrder, false),
     isWorking: inboxObservation.isWorking,
     inboxReturnAt: inboxObservation.returnedAt,
     overrideThread:
