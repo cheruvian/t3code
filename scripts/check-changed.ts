@@ -471,14 +471,18 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
 
   // Staged deletions can leave ignored local copies (for example vendor checkouts).
   // Check only candidate files, not those removed from the index.
-  const candidateFiles = new Set([
-    ...(yield* lines("ls-files", "--cached")),
-    ...(yield* untrackedFiles),
-  ]);
-  const presentFiles = (paths: ReadonlyArray<string>) => Effect.filter(
-    paths.filter((file) => candidateFiles.has(file) && !file.startsWith(".repos/")),
-    (file) => fs.exists(inRoot(file)),
-  );
+  const presentFiles = Effect.fn("checkChanged.presentFiles")(function* (
+    paths: ReadonlyArray<string>,
+  ) {
+    const candidateFiles = new Set([
+      ...(yield* gitPaths(root, "ls-files", ["--cached"])),
+      ...(yield* untrackedFiles),
+    ]);
+    return yield* Effect.filter(
+      paths.filter((file) => candidateFiles.has(file) && !file.startsWith(".repos/")),
+      (file) => fs.exists(inRoot(file)),
+    );
+  });
 
   // Format changed files before taking the cache baseline and building the check plan so any
   // concurrent edit during formatting is still checked by every step before caching.
@@ -492,8 +496,8 @@ const checkChanged = Effect.fn("checkChanged")(function* (input: {
     if (initialPresent.length > 0) {
       const formatted = yield* runSteps(
         batchArguments(initialPresent).map((batch, index) =>
-           command(`format ${index + 1}`, ["fmt", "--no-error-on-unmatched-pattern", ...batch]),
-         ),
+          command(`format ${index + 1}`, ["fmt", "--no-error-on-unmatched-pattern", ...batch]),
+        ),
         { concurrency: 1, timeoutSeconds, compact: input.compact },
       );
       if (formatted.every((result) => result.outcome === "pass")) {
