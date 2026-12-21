@@ -11,7 +11,34 @@ async function fingerprint(path) {
   return { path: canonical, sha256: hash.digest("hex") };
 }
 
+export const isPasswordRequest = (request) =>
+  request.kind === "exec" &&
+  !!request.origin &&
+  !!request.site &&
+  ["password", "login"].includes(request.field);
+
+export function passwordScope(request, provider) {
+  if (!isPasswordRequest(request)) return undefined;
+  return {
+    kind: "password",
+    provider,
+    site: request.site,
+    field: "password",
+    origin: request.origin,
+  };
+}
+
 export async function commandScope(request, provider) {
+  if (request.kind === "browser")
+    return {
+      kind: request.kind,
+      provider,
+      site: request.site,
+      field: request.field,
+      origin: request.origin,
+      argv: ["Browser sign-in"],
+      cwd: request.origin.workspace,
+    };
   if (request.kind !== "exec")
     throw new BrokerError("Always allow requires a supervised exec command.");
   const files = [await fingerprint(request.argv[0])];
@@ -45,6 +72,24 @@ export async function commandScope(request, provider) {
   };
 }
 export function approvalScope(scope, level = "thread") {
+  if (scope.kind === "browser" || scope.kind === "password") {
+    const { environmentId, threadId, projectId, providerInstanceId } = scope.origin;
+    if (!["thread", "project"].includes(level) && !(scope.kind === "browser" && level === "t3"))
+      throw new BrokerError("Unsupported approval scope.");
+    if (level === "project" && !projectId)
+      throw new BrokerError("Project approval requires a project.");
+    return {
+      ...scope,
+      approvalScope: level,
+      cwd: "",
+      origin: {
+        environmentId,
+        ...(scope.kind === "password" ? { providerInstanceId } : {}),
+        ...(level === "thread" ? { threadId } : {}),
+        ...(level === "project" ? { projectId } : {}),
+      },
+    };
+  }
   if (level === "thread") {
     if (!scope.origin) return scope;
     return {
@@ -128,11 +173,25 @@ export class GrantStore {
       : [request.item_id];
     const matches = this.list().filter(
       (g) =>
+        g.scope.kind === scope.kind &&
+        !(
+          (scope.kind === "password" || scope.kind === "browser") &&
+          g.scope.approvalScope === "project" &&
+          !scope.origin.projectId
+        ) &&
         g.key ===
           (g.scope.approvalScope ? scopeKey(approvalScope(scope, g.scope.approvalScope)) : key) &&
         ids.includes(g.item_id),
     );
-    return matches.length === 1 ? matches[0] : undefined;
+    const [first] = matches;
+    if (matches.length === 1) return first;
+    if (
+      first &&
+      scope.kind === "password" &&
+      matches.every((grant) => grant.item_id === first.item_id)
+    )
+      return matches.find((grant) => grant.scope.approvalScope === "thread") ?? first;
+    return undefined;
   }
   async add(scope, item_id, _max_ttl, durationSeconds) {
     if (durationSeconds !== undefined && durationSeconds !== 3600)

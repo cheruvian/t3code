@@ -13096,6 +13096,11 @@
     ]
   ],
   "744985ab3a0d1e4e": "Annuler",
+  "15003432a82cc1a6": "Connexion dans le navigateur",
+  "9f68cfadc8c2b7b0": "Accès au mot de passe",
+  "44e7f27153607b44": "T3 envoie les identifiants enregistrés à ce site. Les programmes ne reçoivent pas le mot de passe.",
+  "240867002aa91365": "Les commandes du périmètre sélectionné peuvent utiliser ce mot de passe enregistré. Vous pouvez révoquer l’autorisation à tout moment dans Autorisations enregistrées.",
+  "ad1247bdad1e769f": "L’autorisation enregistrée s’applique à ce site et à ces identifiants. Vous pouvez la révoquer à tout moment dans Autorisations enregistrées.",
   "60bbf444f2350154": "Échec de l’annulation du clonage",
   "ca12aec1c4a4dc0d": [
     [

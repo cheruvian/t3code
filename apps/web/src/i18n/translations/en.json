@@ -13227,6 +13227,11 @@
     ]
   ],
   "744985ab3a0d1e4e": "Cancel",
+  "15003432a82cc1a6": "Browser sign-in",
+  "9f68cfadc8c2b7b0": "Password access",
+  "44e7f27153607b44": "T3 sends the saved login to this site. Programs do not receive the password.",
+  "240867002aa91365": "Commands in the selected scope can use this saved password. Revoke anytime in Saved approvals.",
+  "ad1247bdad1e769f": "Remembered access applies to this site and login. Revoke anytime in Saved approvals.",
   "60bbf444f2350154": "Failed to cancel clone",
   "ca12aec1c4a4dc0d": [
     "Cloned ",

@@ -13234,6 +13234,11 @@
     ]
   ],
   "744985ab3a0d1e4e": "Cancelar",
+  "15003432a82cc1a6": "Inicio de sesión en el navegador",
+  "9f68cfadc8c2b7b0": "Acceso a la contraseña",
+  "44e7f27153607b44": "T3 envía las credenciales guardadas a este sitio. Los programas no reciben la contraseña.",
+  "240867002aa91365": "Los comandos del ámbito seleccionado pueden usar esta contraseña guardada. Puedes revocar el permiso en cualquier momento en Permisos guardados.",
+  "ad1247bdad1e769f": "El permiso guardado se aplica a este sitio y a estas credenciales. Puedes revocarlo en cualquier momento en Permisos guardados.",
   "60bbf444f2350154": "No se pudo cancelar la clonación",
   "ca12aec1c4a4dc0d": [
     "Se clonó ",

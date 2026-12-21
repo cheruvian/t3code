@@ -124,6 +124,7 @@ it.effect.each([
       { _tag: "frame", data: frame, ack: Effect.void },
     ]);
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       releaseSettledThread: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
@@ -229,6 +230,7 @@ it.effect("sends replies ahead of stale frames and only the newest frame after a
           }),
       );
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
@@ -345,6 +347,7 @@ it.effect.each([
   Effect.gen(function* () {
     let attachments = 0;
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       releaseSettledThread: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
@@ -382,6 +385,7 @@ it.effect("serves a tab's download only to an authorized session", () =>
     yield* fs.writeFileString(path, "report contents");
     const requests: Array<unknown> = [];
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       releaseSettledThread: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
@@ -424,6 +428,7 @@ it.effect("passes uploaded files to the page's open picker and needs operate sco
       files: Array<{ name: string; mimeType: string; text: string }>;
     }> = [];
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       releaseSettledThread: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
@@ -513,6 +518,7 @@ it.effect.each([
 ])("tells viewers the command that sets up the host ($need)", ({ error, need, command }) =>
   Effect.gen(function* () {
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       releaseSettledThread: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
@@ -575,10 +581,13 @@ it.effect("pauses, resumes and resizes frame streaming over the wire for read-on
       ack: Queue.offer(ackedFrames, id).pipe(Effect.asVoid),
     });
     const browser = ServerBrowser.ServerBrowser.of({
+      browserSignIn: () => Effect.die("Browser sign-in is unused in viewer stream tests"),
       clearProfile: () => Effect.void,
       profileReporter: Effect.succeed(() => Effect.void),
       openDownload: () => Effect.succeedNone,
       answerFileChooser: () => Effect.succeed(false),
+      releaseSettledThread: () => Effect.void,
+      scriptBridge: () => Effect.die("Script bridge is unused in viewer stream tests"),
       attachViewer: (input) =>
         Effect.sync(() => {
           attachments.push(input);

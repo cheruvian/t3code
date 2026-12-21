@@ -18,6 +18,7 @@ import {
   type CredentialBrokerState,
   type CredentialCaller,
   type CredentialExecInput,
+  type CredentialSignInInput,
   type CredentialExecution,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -39,6 +40,16 @@ export class CredentialBroker extends Context.Service<
     ) => Effect.Effect<CredentialExecution, CredentialBrokerError>;
     readonly executeFromTool: (
       input: CredentialExecInput,
+    ) => Effect.Effect<
+      CredentialExecution,
+      OrchestratorMcpFailure,
+      | McpInvocationContext.McpInvocationContext
+      | ProjectService.ProjectService
+      | ThreadManagement.ThreadManagementService
+      | SecureRandom.SecureRandom
+    >;
+    readonly signInFromTool: (
+      input: CredentialSignInInput,
     ) => Effect.Effect<
       CredentialExecution,
       OrchestratorMcpFailure,
@@ -71,11 +82,13 @@ const toolBrokerFailure = (error: CredentialBrokerError) =>
   new OrchestratorMcpFailure({ code: "credential_broker_error", message: error.message });
 
 /** Bind one authenticated tool invocation to its thread and committed lifetime. */
-export const bindToolCall = Effect.fn("bindToolCall")(function* (
-  input: CredentialExecInput,
+export const bindToolCall = Effect.fn("bindToolCall")(function* <
+  Input extends CredentialExecInput | CredentialSignInInput,
+>(
+  input: Input,
   execute: (
     caller: CredentialCaller,
-    input: CredentialExecInput,
+    input: Input,
   ) => Effect.Effect<CredentialExecution, CredentialBrokerError>,
 ) {
   const context = yield* loadCaller();
@@ -88,7 +101,7 @@ export const bindToolCall = Effect.fn("bindToolCall")(function* (
   yield* Effect.annotateCurrentSpan({
     "orchestration_v2.thread_id": thread.threadId,
     "credential.browser_requested": input.browserTabId !== undefined,
-    "credential.field": input.field,
+    "credential.field": "field" in input ? input.field : "login",
   });
   const projects = yield* ProjectService.ProjectService;
   const project = yield* projects.getShell(caller.projectId).pipe(Effect.mapError(unavailable));
@@ -230,8 +243,35 @@ const make = Effect.gen(function* () {
         }),
       ),
   );
+  const signIn = Effect.fn("CredentialBroker.signIn")(
+    (caller: CredentialCaller, input: CredentialSignInInput) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const submit = yield* browser.browserSignIn({
+            threadId: caller.threadId,
+            tabId: input.browserTabId,
+            site: input.site,
+            agentSessionId: credentialBrowserAgentSessionId(caller),
+          });
+          return yield* Effect.tryPromise({
+            try: (signal) => broker.signIn(caller, input, signal, submit),
+            catch: safeBrokerFailure,
+          }).pipe(
+            Effect.ensuring(
+              Effect.promise(() => broker.cancelCall(caller.toolCallId)).pipe(Effect.ignore),
+            ),
+          );
+        }),
+      ),
+  );
   return CredentialBroker.of({
     execute,
+    signInFromTool: Effect.fn("CredentialBroker.signInFromTool")((input) =>
+      McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+        Effect.mapError(unavailable),
+        Effect.andThen(bindToolCall(input, signIn)),
+      ),
+    ),
     executeFromTool: Effect.fn("CredentialBroker.executeFromTool")((input) =>
       (input.browserTabId === undefined
         ? Effect.void

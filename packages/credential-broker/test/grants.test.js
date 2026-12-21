@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, readdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Broker } from "../src/broker.js";
-import { GrantStore, commandScope, approvalScope } from "../src/grants.js";
+import { GrantStore, commandScope, approvalScope, passwordScope } from "../src/grants.js";
 import { DemoProvider, DEMO_ITEM, DEMO_PASSWORD } from "../src/providers.js";
 
 async function until(fn) {
@@ -311,4 +311,27 @@ test("saved authorization reuses a 120-second grant for a 300-second execution a
   assert.equal(restarted.match(scope, request)?.grant_id, grant.grant_id);
   await restarted.revoke(grant.grant_id);
   assert.equal(restarted.match(scope, request), undefined);
+});
+
+test("overlapping password approvals reuse one login and keep different logins ambiguous", async (t) => {
+  const { broker, input } = await setup(t);
+  const request = {
+    ...input,
+    origin: {
+      environmentId: "env",
+      projectId: "project",
+      providerInstanceId: "codex",
+      threadId: "thread",
+    },
+    candidates: [{ item_id: DEMO_ITEM }],
+  };
+  const basis = passwordScope(request, "demo");
+  await broker.grants.add(approvalScope(basis, "project"), DEMO_ITEM, 30);
+  const thread = await broker.grants.add(approvalScope(basis, "thread"), DEMO_ITEM, 30);
+  assert.equal(broker.grants.match(basis, request)?.grant_id, thread.grant_id);
+
+  const otherItem = "22222222-2222-4222-8222-222222222222";
+  await broker.grants.add(approvalScope(basis, "project"), otherItem, 30);
+  request.candidates.push({ item_id: otherItem });
+  assert.equal(broker.grants.match(basis, request), undefined);
 });

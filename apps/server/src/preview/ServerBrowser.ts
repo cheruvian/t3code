@@ -103,6 +103,7 @@ import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { createBrowserScriptBridge } from "./BrowserScriptBridge.ts";
+import { browserSignInForm, submitBrowserLogin } from "./BrowserSignIn.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
@@ -424,15 +425,26 @@ export interface ServerBrowserViewer {
 
 export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effect<void>;
 
+interface CredentialTabInput {
+  readonly threadId: ThreadId;
+  readonly tabId: string;
+  readonly site: string;
+  readonly agentSessionId: string;
+}
+
 export class ServerBrowser extends Context.Service<
   ServerBrowser,
   {
-    readonly scriptBridge: (input: {
-      readonly threadId: ThreadId;
-      readonly tabId: string;
-      readonly site: string;
-      readonly agentSessionId: string;
-    }) => Effect.Effect<{ readonly endpoint: string }, CredentialBrokerError, Scope.Scope>;
+    readonly scriptBridge: (
+      input: CredentialTabInput,
+    ) => Effect.Effect<{ readonly endpoint: string }, CredentialBrokerError, Scope.Scope>;
+    readonly browserSignIn: (
+      input: CredentialTabInput,
+    ) => Effect.Effect<
+      (login: string, signal: AbortSignal) => Promise<void>,
+      CredentialBrokerError,
+      Scope.Scope
+    >;
     readonly attachViewer: (input: {
       readonly threadId: string;
       readonly tabId: string;
@@ -1780,14 +1792,14 @@ const make = Effect.gen(function* () {
     page.on("requestfailed", (request) => {
       const errorText = request.failure()?.errorText ?? "";
       if (!tab.scriptActive)
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(request.url()),
-        method: request.method(),
-        status: null,
-        failed: true,
-        errorText,
-        timestamp: new Date().toISOString(),
-      });
+        pushBounded(tab.networkEntries, {
+          url: ServerBrowserPage.withoutDataPayload(request.url()),
+          method: request.method(),
+          status: null,
+          failed: true,
+          errorText,
+          timestamp: new Date().toISOString(),
+        });
       if (!isMainNavigation(request)) return;
       // Newer navigations own status; untracked initial popup requests yield to any tracked navigation.
       const generation = navigationGenerations.get(request) ?? 0;
@@ -1820,21 +1832,21 @@ const make = Effect.gen(function* () {
     });
     page.on("response", (response) => {
       if (!tab.scriptActive)
-      pushBounded(tab.networkEntries, {
-        url: ServerBrowserPage.withoutDataPayload(response.url()),
-        method: response.request().method(),
-        status: response.status(),
-        failed: false,
-        timestamp: new Date().toISOString(),
-      });
+        pushBounded(tab.networkEntries, {
+          url: ServerBrowserPage.withoutDataPayload(response.url()),
+          method: response.request().method(),
+          status: response.status(),
+          failed: false,
+          timestamp: new Date().toISOString(),
+        });
     });
     page.on("console", (message) => {
       if (!tab.scriptActive)
-      pushBounded(tab.consoleEntries, {
-        level: message.type(),
-        text: ServerBrowserPage.consoleText(message).slice(0, 2_000),
-        timestamp: new Date().toISOString(),
-      });
+        pushBounded(tab.consoleEntries, {
+          level: message.type(),
+          text: ServerBrowserPage.consoleText(message).slice(0, 2_000),
+          timestamp: new Date().toISOString(),
+        });
     });
     page.on("dialog", (dialog) => {
       // Closing is already decided, so an unsaved-changes guard must not keep the page open.
@@ -3257,7 +3269,7 @@ const make = Effect.gen(function* () {
           ? (await runPromise(manager.list({ threadId: request.threadId }))).sessions.filter(
               (session) =>
                 session.runtime === "server" && session.automationOwner === request.agentSessionId,
-        )
+            )
           : [];
         if (reuse && !request.tabIdExplicit && ownedSessions.length > 1)
           throw new BrowserControlInterrupted({
@@ -4631,15 +4643,10 @@ const make = Effect.gen(function* () {
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
-  const scriptBridge = (input: {
-    readonly threadId: ThreadId;
-    readonly tabId: string;
-    readonly site: string;
-    readonly agentSessionId: string;
-  }) =>
+  const credentialTab = (input: CredentialTabInput, requireHttps: boolean) =>
     Effect.acquireRelease(
-      Effect.tryPromise({
-        try: async () => {
+      Effect.try({
+        try: () => {
           const tab = tabs.get(tabKey(input.threadId, input.tabId));
           const site = new URL(input.site.includes("://") ? input.site : `https://${input.site}`);
           if (
@@ -4656,41 +4663,29 @@ const make = Effect.gen(function* () {
           const target = new URL(tab.page.url());
           if (!["http:", "https:"].includes(target.protocol) || target.hostname !== site.hostname)
             throw new Error();
+          if (
+            requireHttps &&
+            (site.origin !== target.origin || site.protocol !== "https:" || site.port)
+          )
+            throw new Error();
           const generation = tab.control.generation;
           tab.scriptActive = true;
           ServerBrowserPage.invalidateRefs(tab.page);
-          try {
-            const bridge = await createBrowserScriptBridge({
-              page: tab.page,
-              onFailure: (failure) => {
-                void runPromise(
-                  Effect.logWarning("Credential browser action failed").pipe(
-                    Effect.annotateLogs({
-                      threadId: input.threadId,
-                      operation: failure.operation,
-                      failureCode: failure.failureCode,
-                    }),
-                  ),
-                );
-              },
-              run: (action) =>
-                tab.control.agent(input.agentSessionId, async () => {
-                  if (!tab.scriptActive || tab.closing || tab.control.generation !== generation)
-                    throw new Error();
-                  return action();
-                }),
-            });
-            return { ...bridge, tab };
-          } catch (error) {
-            tab.scriptActive = false;
-            throw error;
-          }
+          return {
+            tab,
+            origin: target.origin,
+            run: <A>(action: () => Promise<A>) =>
+              tab.control.agent(input.agentSessionId, async () => {
+                if (!tab.scriptActive || tab.closing || tab.control.generation !== generation)
+                  throw new Error();
+                return action();
+              }),
+          };
         },
         catch: () => new CredentialBrokerError({ code: "browser_unavailable" }),
       }),
-      ({ close, tab }) =>
+      ({ tab }) =>
         Effect.promise(async () => {
-          await close();
           const reset = async () => {
             tab.scriptActive = false;
             tab.consoleEntries.length = 0;
@@ -4702,8 +4697,49 @@ const make = Effect.gen(function* () {
         }),
     );
 
+  const scriptBridge = Effect.fn("ServerBrowser.scriptBridge")(function* (
+    input: CredentialTabInput,
+  ) {
+    const { tab, run } = yield* credentialTab(input, false);
+    return yield* Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () =>
+          createBrowserScriptBridge({
+            page: tab.page,
+            run,
+            onFailure: (failure) => {
+              void runPromise(
+                Effect.logWarning("Credential browser action failed").pipe(
+                  Effect.annotateLogs({
+                    threadId: input.threadId,
+                    operation: failure.operation,
+                    failureCode: failure.failureCode,
+                  }),
+                ),
+              );
+            },
+          }),
+        catch: () => new CredentialBrokerError({ code: "browser_unavailable" }),
+      }),
+      ({ close }) => Effect.promise(close),
+    );
+  });
+
+  const browserSignIn = Effect.fn("ServerBrowser.browserSignIn")(function* (
+    input: CredentialTabInput,
+  ) {
+    const { tab, origin, run } = yield* credentialTab(input, true);
+    yield* Effect.tryPromise({
+      try: () => run(() => browserSignInForm(tab.page, tab.cdp, origin)),
+      catch: () => new CredentialBrokerError({ code: "browser_sign_in_unsupported" }),
+    });
+    return (login: string, signal: AbortSignal) =>
+      run(() => submitBrowserLogin(tab.page, tab.cdp, origin, login, signal));
+  });
+
   return ServerBrowser.of({
     scriptBridge,
+    browserSignIn,
     attachViewer,
     clearProfile,
     profileReporter,

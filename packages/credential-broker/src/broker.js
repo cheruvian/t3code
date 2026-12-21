@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes, randomUUID } from "node:crypto";
 import { fork, spawn } from "node:child_process";
 import { BrokerError, GUIDANCE, parseRequest, vaultFailure, vaultFailures } from "./common.js";
-import { GrantStore, commandScope, scopeKey, approvalScope } from "./grants.js";
+import { GrantStore, commandScope, passwordScope, scopeKey, approvalScope } from "./grants.js";
 
 const leaseName = /^lease-[a-f0-9-]{36}\.secret$/;
 const terminal = new Set(["denied", "expired", "released", "failed", "completed", "revoked"]);
@@ -132,6 +132,7 @@ export class Broker {
       consumerEnvironment,
       generateUsername,
       generateAccount,
+      browserSignIn,
     } = {},
   ) {
     if (this.#closing) throw new BrokerError("Broker is shutting down.", 503);
@@ -183,6 +184,11 @@ export class Broker {
       created_at: this.now(),
       approval_deadline: this.approvalTimeout === null ? null : this.now() + this.approvalTimeout,
     };
+    if (browserSignIn) {
+      request.kind = "browser";
+      request.browserSignIn = browserSignIn;
+      request.browserAbort = new AbortController();
+    }
     // Only the embedding host can supply origin; parseRequest rejects it on the CLI wire.
     if (consumerEnvironment)
       request.consumerEnvironment = Object.freeze({ ...consumerEnvironment });
@@ -193,6 +199,7 @@ export class Broker {
       get: () => state,
       set: (value) => {
         state = value;
+        if (terminal.has(value) && !request.browserFlight) delete request.browserSignIn;
         this.changed();
       },
     });
@@ -325,17 +332,17 @@ export class Broker {
     });
   }
   async tryAutomatic(request) {
-    if (request.kind !== "exec" || request.manual_search_started || !this.grants.list().length)
+    if (request.kind === "file" || request.manual_search_started || !this.grants.list().length)
       return false;
-    let scope;
+    const password = passwordScope(request, this.provider.mode);
+    let grant = password && this.grants.match(password, request);
     try {
-      scope = await commandScope(request, this.provider.mode);
+      grant ??= this.grants.match(await commandScope(request, this.provider.mode), request);
     } catch {
       return false;
     }
     await this.sweep();
     if (request.state !== "pending" || request.manual_search_started || this.#closing) return true;
-    const grant = this.grants.match(scope, request);
     if (!grant || !this.notifier) return false;
     request.grant_id = grant.grant_id;
     const notice = {
@@ -345,7 +352,7 @@ export class Broker {
       site: request.site ?? "Direct vault item",
       label: request.label,
       reason: request.reason,
-      command: request.argv[0].split("/").at(-1),
+      command: request.kind === "browser" ? "Browser sign-in" : request.argv[0].split("/").at(-1),
       created_at: this.now(),
       expires_at: this.now() + 300_000,
     };
@@ -564,6 +571,8 @@ export class Broker {
       request.denialMessage = options.denialMessage;
       return this.public(request);
     }
+    const password = passwordScope(request, this.provider.mode);
+    if (always && password) approvalScope(password, options.approvalScope);
     if (request.generateUsername !== undefined) {
       if (
         always ||
@@ -649,7 +658,7 @@ export class Broker {
       if (always) {
         if (!this.notifier) throw new Error();
         const scope = approvalScope(
-          await commandScope(request, this.provider.mode),
+          password ?? (await commandScope(request, this.provider.mode)),
           options.approvalScope,
         );
         if (request.state !== "preparing" || this.#closing) return this.public(request);
@@ -668,22 +677,44 @@ export class Broker {
       });
       failureStage = "approval_scope";
       const grant = request.grant_id && this.grants.get(request.grant_id);
-      if (
-        request.grant_id &&
-        (!grant ||
+      if (request.grant_id) {
+        if (!grant) throw new Error();
+        const basis =
+          grant.scope.kind === "password"
+            ? password
+            : await commandScope(request, this.provider.mode);
+        if (
+          !basis ||
           scopeKey(
-            grant.scope.approvalScope
-              ? approvalScope(
-                  await commandScope(request, this.provider.mode),
-                  grant.scope.approvalScope,
-                )
-              : await commandScope(request, this.provider.mode),
-          ) !== grant.key)
-      )
-        throw new Error();
+            grant.scope.approvalScope ? approvalScope(basis, grant.scope.approvalScope) : basis,
+          ) !== grant.key
+        )
+          throw new Error();
+      }
       // Release/shutdown can cancel an in-flight provider call.
       await this.sweep();
       if (request.state !== "preparing" || this.#closing) return this.public(request);
+      if (request.kind === "browser") {
+        request.expires_at = this.now() + request.ttl_seconds * 1000;
+        request.state = "running";
+        try {
+          request.browserFlight = Promise.resolve().then(() =>
+            request.browserSignIn(value, request.browserAbort.signal),
+          );
+          await request.browserFlight;
+          if (request.state === "running") request.state = "completed";
+        } catch {
+          if (request.state === "running") {
+            request.failure_code = "browser_sign_in_failed";
+            request.error = "T3 could not submit the sign-in form. Check the browser tab.";
+            request.state = "failed";
+          }
+        } finally {
+          delete request.browserSignIn;
+          delete request.browserFlight;
+        }
+        return this.public(request);
+      }
       failureStage = "credential_file";
       file = join(this.leaseDir, `lease-${request.request_id}.secret`);
       const fd = openSync(
@@ -759,6 +790,7 @@ export class Broker {
       // Concurrent cancellation paths share the same cleanup milestone.
       request.cleanupPromise = (async () => {
         try {
+          request.browserAbort?.abort();
           if (request.runner?.connected) request.runner.disconnect();
           if (request.path) await this.remove(request);
         } catch (error) {
@@ -766,6 +798,7 @@ export class Broker {
           throw error;
         } finally {
           if (request.runnerExit) await request.runnerExit;
+          await request.browserFlight?.catch(() => {});
           request.cleanup_pending = false;
           this.changed();
         }

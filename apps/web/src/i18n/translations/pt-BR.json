@@ -13200,6 +13200,11 @@
     ]
   ],
   "744985ab3a0d1e4e": "Cancelar",
+  "15003432a82cc1a6": "Login no navegador",
+  "9f68cfadc8c2b7b0": "Acesso à senha",
+  "44e7f27153607b44": "O T3 envia as credenciais salvas para este site. Os programas não recebem a senha.",
+  "240867002aa91365": "Os comandos no escopo selecionado podem usar esta senha salva. Você pode revogar a autorização a qualquer momento em Autorizações salvas.",
+  "ad1247bdad1e769f": "A autorização salva vale para este site e este login. Você pode revogá-la a qualquer momento em Autorizações salvas.",
   "60bbf444f2350154": "Falha ao cancelar o clone",
   "ca12aec1c4a4dc0d": [
     [

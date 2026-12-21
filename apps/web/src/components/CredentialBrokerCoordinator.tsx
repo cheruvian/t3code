@@ -422,8 +422,16 @@ function EnvironmentBroker({
                         <div className="flex items-center justify-between gap-3">
                           <span>
                             {grant.site} ·{" "}
-                            {grant.field === "sshKey" ? "SSH private key" : grant.field} ·{" "}
-                            {grant.maxTtl}s maximum
+                            {grant.browserScope ? (
+                              gt`Browser sign-in`
+                            ) : grant.passwordScope ? (
+                              gt`Password access`
+                            ) : (
+                              <>
+                                {grant.field === "sshKey" ? "SSH private key" : grant.field} ·{" "}
+                                {grant.maxTtl}s maximum
+                              </>
+                            )}
                           </span>
                           <Button
                             variant="destructive-outline"
@@ -440,13 +448,18 @@ function EnvironmentBroker({
                           </summary>
                           <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all text-xs">
                             {JSON.stringify(
-                              {
-                                thread: grant.threadId,
-                                executable: grant.argv[0],
-                                invocationName: grant.argv0,
-                                arguments: grant.argv.slice(1),
-                                directory: grant.cwd,
-                              },
+                              (grant.browserScope ?? grant.passwordScope)
+                                ? {
+                                    scope: grant.browserScope ?? grant.passwordScope,
+                                    thread: grant.threadId,
+                                  }
+                                : {
+                                    thread: grant.threadId,
+                                    executable: grant.argv[0],
+                                    invocationName: grant.argv0,
+                                    arguments: grant.argv.slice(1),
+                                    directory: grant.cwd,
+                                  },
                               null,
                               2,
                             )}
@@ -784,6 +797,11 @@ function ApprovalCard({
           <span>{environmentLabel}</span>
         </div>
         <p className="text-sm">{request.reason}</p>
+        {request.browserSignIn && (
+          <p className="text-sm text-muted-foreground">
+            {gt`T3 sends the saved login to this site. Programs do not receive the password.`}
+          </p>
+        )}
       </div>
       {generated && (
         <div className="space-y-2">
@@ -1046,7 +1064,7 @@ function ApprovalCard({
                       setApprovalScope(
                         approvalScope === "thread"
                           ? "project"
-                          : approvalScope === "project"
+                          : approvalScope === "project" && !request.passwordAccess
                             ? "t3"
                             : "thread",
                       )
@@ -1069,7 +1087,11 @@ function ApprovalCard({
                 <p className="text-xs text-muted-foreground">
                   {selected?.hostMismatch
                     ? `Always allow also saves ${request.site} to this credential in Bitwarden. Existing hosts are kept.`
-                    : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
+                    : request.passwordAccess
+                      ? gt`Commands in the selected scope can use this saved password. Revoke anytime in Saved approvals.`
+                      : request.browserSignIn
+                        ? gt`Remembered access applies to this site and login. Revoke anytime in Saved approvals.`
+                        : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
                 </p>
               )}
               <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
@@ -1130,7 +1152,11 @@ function ApprovalCard({
         </div>
       )}
       <section className="text-xs text-muted-foreground">
-        <h3 className="font-medium">Request details · {request.argv[0]?.split(/[\\/]/).at(-1)}</h3>
+        <h3 className="font-medium">
+          {request.browserSignIn
+            ? gt`Browser sign-in`
+            : `Request details · ${request.argv[0]?.split(/[\\/]/).at(-1)}`}
+        </h3>
         <div className="mt-3 space-y-3">
           <p>
             {request.origin
@@ -1140,9 +1166,13 @@ function ApprovalCard({
           <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted/40 p-3">
             {JSON.stringify(
               {
-                executable: request.argv[0],
-                arguments: request.argv.slice(1),
-                directory: request.cwd,
+                ...(request.browserSignIn
+                  ? {}
+                  : {
+                      executable: request.argv[0],
+                      arguments: request.argv.slice(1),
+                      directory: request.cwd,
+                    }),
                 workspace: request.origin?.workspace,
                 fields: request.field,
                 lifetimeSeconds: request.ttlSeconds,
@@ -1152,10 +1182,12 @@ function ApprovalCard({
               2,
             )}
           </pre>
-          <p>
-            Credentials go directly to this program. Stopping removes temporary access; it cannot
-            undo actions already completed or erase copied credentials.
-          </p>
+          {!request.browserSignIn && (
+            <p>
+              Credentials go directly to this program. Stopping removes temporary access; it cannot
+              undo actions already completed or erase copied credentials.
+            </p>
+          )}
         </div>
       </section>
     </section>

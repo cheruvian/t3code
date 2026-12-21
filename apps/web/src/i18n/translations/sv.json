@@ -13207,6 +13207,11 @@
     ]
   ],
   "744985ab3a0d1e4e": "Avbryt",
+  "15003432a82cc1a6": "Inloggning i webbläsaren",
+  "9f68cfadc8c2b7b0": "Lösenordsåtkomst",
+  "44e7f27153607b44": "T3 skickar de sparade inloggningsuppgifterna till den här webbplatsen. Programmen får inte lösenordet.",
+  "240867002aa91365": "Kommandon i det valda omfånget kan använda det sparade lösenordet. Du kan när som helst återkalla godkännandet under Sparade godkännanden.",
+  "ad1247bdad1e769f": "Det sparade godkännandet gäller den här webbplatsen och inloggningen. Du kan när som helst återkalla det under Sparade godkännanden.",
   "60bbf444f2350154": "Det gick inte att avbryta kloningen",
   "ca12aec1c4a4dc0d": [
     "Klonade ",

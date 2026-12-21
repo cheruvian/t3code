@@ -4,6 +4,7 @@ import { ProfileRegistry } from "./profiles.js";
 import { AccountProvider } from "./accounts.js";
 import { BitwardenProvider } from "./providers.js";
 import { BrokerError, parseRequest } from "./common.js";
+import { isPasswordRequest } from "./grants.js";
 import { access, stat, realpath, mkdir } from "node:fs/promises";
 import { constants } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
@@ -128,10 +129,12 @@ export class T3CredentialBroker {
       ...(this.#error ? { error: this.#error } : {}),
       requests: [
         ...[...this.#waitingForUnlock.values()].map((entry) => entry.request),
-        ...snapshot.requests.filter((r) => r.kind === "exec" && !terminal.has(r.state)),
-        ...snapshot.requests.filter((r) => r.kind === "exec" && terminal.has(r.state)).slice(0, 20),
+        ...snapshot.requests.filter((r) => r.kind !== "file" && !terminal.has(r.state)),
+        ...snapshot.requests.filter((r) => r.kind !== "file" && terminal.has(r.state)).slice(0, 20),
       ].map((r) => ({
         requestId: r.request_id,
+        ...(r.kind === "browser" ? { browserSignIn: true } : {}),
+        ...(isPasswordRequest(r) ? { passwordAccess: true } : {}),
         ...(r.generatedLogin ? { generatedLogin: true } : {}),
         ...(r.generateAccount !== undefined ? { generateAccount: r.generateAccount } : {}),
         ...(r.destinationAccounts ? { destinationAccounts: r.destinationAccounts } : {}),
@@ -151,9 +154,9 @@ export class T3CredentialBroker {
         ttlSeconds: r.ttl_seconds,
         approvalDeadline: r.approval_deadline,
         ...(r.expires_at ? { expiresAt: r.expires_at } : {}),
-        argv: r.argv,
+        argv: r.argv ?? ["Browser sign-in"],
         ...(r.argv0 ? { argv0: r.argv0 } : {}),
-        cwd: r.cwd,
+        cwd: r.cwd ?? r.origin?.workspace ?? "",
         ...(r.origin ? { origin: r.origin } : {}),
         candidates: (r.candidates ?? []).map((c) => ({
           id: c.item_id,
@@ -186,10 +189,12 @@ export class T3CredentialBroker {
         grantId: g.grant_id,
         site: g.scope.site ?? "Direct item (CLI)",
         field: g.scope.field,
-        argv: g.scope.argv,
+        argv: g.scope.argv ?? [],
         ...(g.scope.argv0 ? { argv0: g.scope.argv0 } : {}),
         cwd: g.scope.cwd,
         maxTtl: g.max_ttl,
+        ...(g.scope.kind === "browser" ? { browserScope: g.scope.approvalScope } : {}),
+        ...(g.scope.kind === "password" ? { passwordScope: g.scope.approvalScope } : {}),
         ...(g.scope.origin ? { threadId: g.scope.origin.threadId } : {}),
       })),
     };
@@ -566,7 +571,18 @@ export class T3CredentialBroker {
     else throw new BrokerError("Unknown operator operation.");
     this.#publish();
   }
-  async execute(origin, input, signal, consumerEnvironment) {
+  execute(origin, input, signal, consumerEnvironment) {
+    return this.#request(origin, input, signal, { consumerEnvironment });
+  }
+  signIn(origin, input, signal, browserSignIn) {
+    return this.#request(
+      origin,
+      { ...input, field: "login", label: "Browser sign-in", ttlSeconds: 20 },
+      signal,
+      { browserSignIn },
+    );
+  }
+  async #request(origin, input, signal, { browserSignIn, consumerEnvironment }) {
     if (signal?.aborted)
       return Promise.reject(
         new BrokerError("Credential caller was cancelled.", 409, "caller_cancelled"),
@@ -577,7 +593,7 @@ export class T3CredentialBroker {
       );
     const parsed = parseRequest(
       {
-        kind: "exec",
+        kind: browserSignIn ? "file" : "exec",
         site: input.site,
         account: input.account,
         excludeAccounts: input.excludeAccounts,
@@ -586,33 +602,38 @@ export class T3CredentialBroker {
         reason: input.reason,
         client: "T3 agent (identity supplied by server)",
         ttl_seconds: input.ttlSeconds,
-        argv: input.argv,
-        cwd: input.cwd ?? origin.workspace,
-        file_env: "CB_CREDENTIAL_FILE",
+        ...(browserSignIn
+          ? {}
+          : {
+              argv: input.argv,
+              cwd: input.cwd ?? origin.workspace,
+              file_env: "CB_CREDENTIAL_FILE",
+            }),
       },
       { allowCommandName: true },
     );
     // Check on the server that will actually run the command, before searching
     // the vault or asking the human to authorize an unusable consumer.
     let parsedArgv0;
-    try {
-      const [executable, directory] = await Promise.all([
-        resolveExecutable(parsed.argv[0], this.searchPath),
-        stat(parsed.cwd),
-      ]);
-      if (!directory.isDirectory()) throw new Error();
-      // Multicall binaries select behavior from argv[0], independently of the pinned path.
-      // Approval, grant fingerprinting, and spawning all use this same path.
-      // Changing PATH or retargeting its symlink cannot select another binary.
-      parsed.argv = [executable.executable, ...parsed.argv.slice(1)];
-      parsedArgv0 = executable.argv0;
-    } catch {
-      throw new BrokerError(
-        "Consumer unavailable: check that the command is installed on this environment’s PATH and its working directory exists.",
-        400,
-        "consumer_unavailable",
-      );
-    }
+    if (!browserSignIn)
+      try {
+        const [executable, directory] = await Promise.all([
+          resolveExecutable(parsed.argv[0], this.searchPath),
+          stat(parsed.cwd),
+        ]);
+        if (!directory.isDirectory()) throw new Error();
+        // Multicall binaries select behavior from argv[0], independently of the pinned path.
+        // Approval, grant fingerprinting, and spawning all use this same path.
+        // Changing PATH or retargeting its symlink cannot select another binary.
+        parsed.argv = [executable.executable, ...parsed.argv.slice(1)];
+        parsedArgv0 = executable.argv0;
+      } catch {
+        throw new BrokerError(
+          "Consumer unavailable: check that the command is installed on this environment’s PATH and its working directory exists.",
+          400,
+          "consumer_unavailable",
+        );
+      }
     if (signal?.aborted)
       throw new BrokerError("Credential caller was cancelled.", 409, "caller_cancelled");
     if (this.#closing) throw new BrokerError("Broker unavailable.", 503, "broker_unavailable");
@@ -630,6 +651,7 @@ export class T3CredentialBroker {
           finish,
           request: {
             ...parsed,
+            ...(browserSignIn ? { kind: "browser" } : {}),
             request_id: requestId,
             state: "awaiting_unlock",
             origin,
@@ -648,6 +670,7 @@ export class T3CredentialBroker {
     if (this.#closing || !broker || this.#status !== "ready")
       throw new BrokerError("Broker unavailable.", 503, "broker_unavailable");
     const request = broker.request(parsed, origin, {
+      browserSignIn,
       consumerEnvironment,
       generateUsername: input.generateUsername,
       generateAccount: input.generateAccount,

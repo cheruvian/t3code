@@ -385,18 +385,32 @@ function EnvironmentBroker({
               {state?.grants.map((grant) => (
                 <View key={grant.grantId} className="gap-2 rounded-xl border border-border p-4">
                   <Text className="text-foreground">
-                    {grant.site} · {grant.field === "sshKey" ? "SSH private key" : grant.field} ·{" "}
-                    {grant.maxTtl}s maximum
+                    {grant.site} ·{" "}
+                    {grant.browserScope ? (
+                      gt`Browser sign-in`
+                    ) : grant.passwordScope ? (
+                      gt`Password access`
+                    ) : (
+                      <>
+                        {grant.field === "sshKey" ? "SSH private key" : grant.field} ·{" "}
+                        {grant.maxTtl}s maximum
+                      </>
+                    )}
                   </Text>
                   <Text selectable className="text-xs text-foreground-muted">
                     {JSON.stringify(
-                      {
-                        thread: grant.threadId,
-                        executable: grant.argv[0],
-                        invocationName: grant.argv0,
-                        arguments: grant.argv.slice(1),
-                        directory: grant.cwd,
-                      },
+                      (grant.browserScope ?? grant.passwordScope)
+                        ? {
+                            scope: grant.browserScope ?? grant.passwordScope,
+                            thread: grant.threadId,
+                          }
+                        : {
+                            thread: grant.threadId,
+                            executable: grant.argv[0],
+                            invocationName: grant.argv0,
+                            arguments: grant.argv.slice(1),
+                            directory: grant.cwd,
+                          },
                       null,
                       2,
                     )}
@@ -716,6 +730,11 @@ function Approval({
           <Text className="text-sm text-foreground-muted">{environmentLabel}</Text>
         </View>
         <Text className="text-foreground">{request.reason}</Text>
+        {request.browserSignIn && (
+          <Text className="text-xs text-foreground-muted">
+            {gt`T3 sends the saved login to this site. Programs do not receive the password.`}
+          </Text>
+        )}
         <Text className="text-xs text-foreground-muted">{request.ttlSeconds}s per use</Text>
       </View>
       {generated && (
@@ -943,7 +962,11 @@ function Approval({
                 <Text className="text-xs text-foreground-muted">
                   {selected?.hostMismatch
                     ? `Always allow also saves ${request.site} to this credential in Bitwarden. Existing hosts are kept.`
-                    : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
+                    : request.passwordAccess
+                      ? gt`Commands in the selected scope can use this saved password. Revoke anytime in Saved approvals.`
+                      : request.browserSignIn
+                        ? gt`Remembered access applies to this site and login. Revoke anytime in Saved approvals.`
+                        : "Remembered access applies to this credential and command. Revoke anytime in Saved approvals."}
                 </Text>
               )}
               <View className="flex-row flex-wrap justify-end gap-2">
@@ -955,7 +978,7 @@ function Approval({
                         setApprovalScope(
                           approvalScope === "thread"
                             ? "project"
-                            : approvalScope === "project"
+                            : approvalScope === "project" && !request.passwordAccess
                               ? "t3"
                               : "thread",
                         )
@@ -1032,14 +1055,20 @@ function Approval({
           </View>
         </View>
       )}
-      <Text className="text-sm text-foreground">Request details</Text>
+      <Text className="text-sm text-foreground">
+        {request.browserSignIn ? gt`Browser sign-in` : "Request details"}
+      </Text>
       <Text selectable className="text-xs text-foreground-muted">
         {JSON.stringify(
           {
             agent: request.origin?.agent,
-            executable: request.argv[0],
-            arguments: request.argv.slice(1),
-            directory: request.cwd,
+            ...(request.browserSignIn
+              ? {}
+              : {
+                  executable: request.argv[0],
+                  arguments: request.argv.slice(1),
+                  directory: request.cwd,
+                }),
             fields: request.field,
             lifetimeSeconds: request.ttlSeconds,
             search: request.searchDiagnostics,

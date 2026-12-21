@@ -19,6 +19,7 @@ import {
 import * as NodeVM from "node:vm";
 
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
+import { submitBrowserLogin } from "./BrowserSignIn.ts";
 import { SessionControl } from "./SessionControl.ts";
 
 describe("snapshot deadline diagnostics", () => {
@@ -141,6 +142,47 @@ describe("server browser element refs", () => {
   });
   afterEach(async () => {
     await context.close();
+  });
+
+  it("posts a saved login only to the tab's HTTPS origin and never fills the page", async () => {
+    const origin = "https://example.test";
+    let action = "https://other.test/session";
+    await page.route(`${origin}/**`, (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body:
+          route.request().url() === `${origin}/home`
+            ? "<h1>Signed in</h1>"
+            : `<form action="${action}" method="post">
+                <input type="hidden" name="csrf" value="fixture">
+                <input name="user" autocomplete="username">
+                <input name="secret" type="password">
+              </form>`,
+      }),
+    );
+    const post = vi.spyOn(page.request, "post").mockResolvedValue({
+      status: () => 303,
+      headers: () => ({ location: "/home" }),
+      dispose: async () => {},
+    } as unknown as Awaited<ReturnType<typeof page.request.post>>);
+    const login = JSON.stringify({ username: "test@example.test", password: "fake+password" });
+    const signal = new AbortController().signal;
+    await page.goto(`${origin}/login`);
+    await expect(submitBrowserLogin(page, cdp, origin, login, signal)).rejects.toThrow();
+    expect(post).not.toHaveBeenCalled();
+
+    action = "/session";
+    await page.reload();
+    await submitBrowserLogin(page, cdp, origin, login, signal);
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      `${origin}/session`,
+      expect.objectContaining({
+        data: "csrf=fixture&user=test%40example.test&secret=fake%2Bpassword",
+        maxRedirects: 0,
+        ignoreHTTPSErrors: false,
+      }),
+    );
+    expect(await page.locator("h1").textContent()).toBe("Signed in");
   });
 
   const takeSnapshot = () =>

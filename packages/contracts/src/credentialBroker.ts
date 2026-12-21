@@ -58,6 +58,14 @@ export const CredentialExecInput = Schema.Struct({
 });
 export type CredentialExecInput = typeof CredentialExecInput.Type;
 
+export const CredentialSignInInput = Schema.Struct({
+  browserTabId: PreviewTabId,
+  site: Schema.String,
+  account: CredentialExecInput.fields.account,
+  reason: CredentialExecInput.fields.reason,
+});
+export type CredentialSignInInput = typeof CredentialSignInInput.Type;
+
 export const CredentialBrowserCommand = Schema.Union([
   Schema.Struct({
     operation: Schema.Literal("fill"),
@@ -108,6 +116,7 @@ export const CredentialExecutionFailureCode = Schema.Union([
     "supervisor_start_failed",
     "credential_cleanup_failed",
     "credential_delivery_failed",
+    "browser_sign_in_failed",
   ]),
 ]);
 export const CredentialExecution = Schema.Struct({
@@ -142,6 +151,8 @@ export const CredentialSearchDiagnostics = Schema.Struct({
   durationMs: Schema.Number,
 });
 export const CredentialApproval = Schema.Struct({
+  browserSignIn: Schema.optional(Schema.Boolean),
+  passwordAccess: Schema.optional(Schema.Boolean),
   generatedLogin: Schema.optional(Schema.Boolean),
   generateAccount: Schema.optional(Schema.String),
   destinationAccounts: Schema.optional(Schema.Array(Schema.String)),
@@ -236,6 +247,8 @@ export const CredentialBrokerState = Schema.Struct({
       cwd: Schema.String,
       maxTtl: Schema.Number,
       threadId: Schema.optional(Schema.String),
+      browserScope: Schema.optional(Schema.Literals(["thread", "project", "t3"])),
+      passwordScope: Schema.optional(Schema.Literals(["thread", "project"])),
     }),
   ),
 });
@@ -302,6 +315,7 @@ export const CredentialBrokerFailureCode = Schema.Union([
     "vault_unlocking",
     "unsupported_platform",
     "browser_unavailable",
+    "browser_sign_in_unsupported",
     "invalid_request",
     "consumer_unavailable",
     "caller_cancelled",
@@ -338,7 +352,9 @@ export class CredentialBrokerError extends Schema.TaggedError<CredentialBrokerEr
       case "unsupported_platform":
         return "Credential Broker unsupported_platform: this host's security adapters are unavailable.";
       case "browser_unavailable":
-        return "Credential Broker browser_unavailable: choose an available tab for this site in the calling thread, release human control, and stop recording before running the script.";
+        return "Credential Broker browser_unavailable: choose an available tab for this site in the calling thread, release human control, and stop recording.";
+      case "browser_sign_in_unsupported":
+        return "T3 could not find a standard same-origin HTTPS sign-in form. Ask the user to sign in in the browser.";
       case "invalid_request":
         return "Credential Broker invalid_request: use a valid hostname, a command name or absolute executable path, an absolute working directory, and an integer lifetime of 5–300 seconds.";
       case "consumer_unavailable":

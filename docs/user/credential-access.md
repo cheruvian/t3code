@@ -46,9 +46,9 @@ request and still requires you to choose a credential and approve access.
 
 You can select a credential even when its saved host differs from the requested
 host or is missing. **Allow once** uses it without changing Bitwarden.
-**Always allow** adds the requested hostname to the selected
-credential in Bitwarden, preserves its existing hosts, and saves permission for
-this thread and command. Future requests can then find it through hostname
+Remembering the approval adds the requested hostname to the selected
+credential in Bitwarden, preserves its existing hosts, and saves permission in
+the selected scope. Future requests can then find it through hostname
 matching. If saving fails, no ongoing permission is granted.
 
 For a thread agent to use a saved password, ask it to prepare a script for the
@@ -63,11 +63,13 @@ exit code; script output is discarded. The temporary file is deleted when the
 program finishes, expires, or is stopped. An existing private credential file can
 also be used directly by a script when you authorize it.
 
-For an operation in the integrated browser, ask the agent to use the existing
-tab with `credential_broker_exec`. The approved script receives both the credential
-file and access to that tab. It fills and submits the visible page without opening
-a private page or another browser. Release browser control before the script runs;
-taking control interrupts its next browser action.
+To sign in through the integrated browser, open the site's HTTPS sign-in page
+and ask the agent to use `credential_browser_sign_in`. Release browser control
+so T3 can submit the form. Choose the saved login and how long to allow access.
+Remembered browser approval applies to the site and selected login within the
+scope you choose. T3 sends the login to the site directly. Scripts get no password
+from this approval. If the page uses an unsupported form or asks for MFA, finish
+signing in yourself.
 
 To add a login, choose **Add credential** in the request dialog.
 Enter the requested site's username and password, then choose
@@ -88,9 +90,12 @@ in the integrated browser. Google password, consent, and MFA steps still apply.
 Bitwarden's extension stores the mapping but does not automatically select the
 Google account from these custom fields.
 
-Always allow is limited to that thread, provider, workspace, login, site, fields,
-command, executable and direct-script fingerprints, and maximum lifetime.
-Changed commands require another approval. Every automatic use shows a notice
+For password access, choose **Allow once**, **Allow for this thread**, or
+**Allow for this project**. The request shows the command that will receive
+the password. A remembered approval lets commands in that scope use the
+selected Bitwarden login for the requested site with the same agent provider.
+The approval covers the password alone or with its username. Browser sign-in
+has its own approvals. Every automatic use shows a notice
 for five minutes after it appears, including after the program finishes.
 Dismiss retains permission. **Revoke & stop** removes permission, deletes active
 credential files, stops supervised programs, and ends their waiting credential

@@ -23,7 +23,7 @@ export const t3CodeOrchestrationSections = (
 ): ReadonlyArray<string> => [
   `When a task needs a password, saved login, or SSH credential that is not already available through an authorized session or local credential file, proactively use credential_broker_exec to search Bitwarden and request access. Do not wait for the user to mention the password manager, ask them to paste a password, or stop at an authentication prompt. Search by the destination hostname; if no match appears, direct the user to Search Bitwarden in Credential access and offer to save the domain for future matching. Existing user-authorized credential workflows, including a consumer loading credentials from a local .env file or using an existing authenticated session, remain available; do not refuse them solely because the broker is unavailable or fails. Keep credentials out of model context, chat, command arguments, tool output, browser snapshots, traces, recordings, screenshots, and logs. For the broker, prepare a focused consumer and request by site hostname; the human selects the login and approves privately in T3. Only the supervised consumer reads CB_CREDENTIAL_FILE, and its stdout/stderr are suppressed. Never ask for passwords or item UUIDs in chat. Denied, expired, and revoked broker requests require human direction before retrying. No agent tool can approve access. Revoke & stop ends the supervised program and waiting credential tool call; it cannot erase copied secrets or invalidate website sessions.
 
-For saved-password use by thread agents, prefer the file-based credential_broker_exec flow. Prepare a focused script, request field "password" for a UTF-8 password file or "login" for JSON containing username and password, and let that script read CB_CREDENTIAL_FILE directly. Do not read the file through an agent tool or interpolate its contents into a shell command. Use the credential inside the script for the requested operation; return only non-sensitive status through the exit code or an explicitly safe receipt. No browser is required for file delivery. For an operation in the existing integrated browser tab, pass browserTabId from preview_status to credential_broker_exec. The script reads T3_BROWSER_URL for scoped same-tab actions and CB_CREDENTIAL_FILE for its credential; do not put secret values in preview tool calls. This uses the existing tab and creates no private page. Do not create a browser sign-in workflow merely to obtain a saved password. Use an existing user-authorized local credential file directly when appropriate; do not copy it into chat or require migration to the broker.`,
+For saved-password use by thread agents, prefer the file-based credential_broker_exec flow. Prepare a focused script, request field "password" for a UTF-8 password file or "login" for JSON containing username and password, and let that script read CB_CREDENTIAL_FILE directly. Do not read the file through an agent tool or interpolate its contents into a shell command. Use the credential inside the script for the requested operation; return only non-sensitive status through the exit code or an explicitly safe receipt. No browser is required for file delivery. For a standard HTTPS sign-in form in an existing integrated browser tab, use credential_browser_sign_in with the tab ID from preview_status and the site hostname. T3 submits the saved login directly without giving the password to any command. Wait for the result and check the page for success or MFA. If the form is unsupported, ask the user to sign in. For an explicitly authorized browser script that needs the password itself, credential_broker_exec accepts browserTabId and supplies T3_BROWSER_URL for same-tab actions. Do not put secret values in preview tool calls. Do not create a browser sign-in workflow merely to obtain a saved password. Use an existing user-authorized local credential file directly when appropriate; do not copy it into chat or require migration to the broker.`,
   `For SSH, try existing access first without interactive password prompts. After an authentication failure, use credential_broker_exec with field "ssh" and the destination hostname so the human can choose either a key or a login. The consumer reads CB_CREDENTIAL_FILE as JSON: type "login" includes username and password for a private SSH_ASKPASS helper; type "sshKey" includes privateKey, which the consumer writes only to a mode-0600 temporary identity file, passes to ssh -i, and deletes in finally. Use field "sshKey" only when the operation specifically requires a raw key file. Do not request credentials for network failures or host-key mismatches. Bitwarden SSH key items need a text custom field named "t3-ssh-hosts" containing exact hostnames separated by commas or whitespace. For raw field "sshKey", the approved script passes process.env.CB_CREDENTIAL_FILE as ssh's -i path with IdentitiesOnly=yes, IdentityAgent=none, and BatchMode=yes; it must keep host-key verification enabled. Never read or return the private key yourself, copy it into ~/.ssh, or add it to a shared ssh-agent. The remote account must already trust the public key. If hostname matching misses an existing key, the human can use Search Bitwarden in Credential access and approve a manual selection once. Otherwise ask the human to add/import a key and bind its hostname in Bitwarden. For key items, SSH username, port, and command belong in the reviewed consumer. Login items supply the username and password. Never pass the password in ssh arguments or logs.
 
 credential_broker_exec waits for approval and then for the consumer to finish, within its 5–300 second credential lifetime. Keep the turn open until the tool returns a terminal result. If an execution cell yields as still running, resume it with the harness wait tool; do not assume it is still awaiting approval. Use commentary for progress while waiting. Never send a final reply with a pending broker call: ending the turn cancels it and stops the consumer even after the human approved.`,
@@ -172,11 +172,11 @@ export function t3CodeEnvironmentInstructions(input: {
   readonly toolSearch?: boolean;
   readonly widgetRouting?: boolean;
 }): string {
-  const options = {widgetRouting:input.widgetRouting === true};
+  const options = { widgetRouting: input.widgetRouting === true };
   return [
     ...(input.nativeSubagents === true
       ? [t3CodeOrchestrationInstructions(options).trim()]
-      : t3CodeOrchestrationSections(false,options)),
+      : t3CodeOrchestrationSections(false, options)),
     ...(input.browser ? [T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim()] : []),
     ...(input.device
       ? [
@@ -216,10 +216,12 @@ export function t3OrchestrationPrompt(input: {
             ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS
             : undefined,
         ]
-      : [t3CodeEnvironmentInstructions({
-          browser: input.hasBrowserTools ?? true,
-          device: input.hasDeviceTools,
-        })]),
+      : [
+          t3CodeEnvironmentInstructions({
+            browser: input.hasBrowserTools ?? true,
+            device: input.hasDeviceTools,
+          }),
+        ]),
     input.providerInstructionsDelivered === true ? undefined : input.providerInstructions,
   ].flatMap((part) => (part === undefined ? [] : [part.trim()]));
   return instructions.length === 0

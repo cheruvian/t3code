@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import { watch } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { Broker } from "../src/broker.js";
 import { T3CredentialBroker } from "../src/t3.js";
 import { BitwardenProvider, DemoProvider, DEMO_PASSWORD, DEMO_ITEM } from "../src/providers.js";
@@ -109,6 +109,60 @@ function visible(broker, viewId = "view") {
   const detach = broker.subscribe("human", viewId, () => {});
   return broker.action("human", { type: "presenter", viewId, visible: true }).then(() => detach);
 }
+test("a remembered browser login does not grant a command access to the password", async (t) => {
+  const { broker, caller, input, runtime } = await setup(t);
+  const detach = await visible(broker);
+  t.after(detach);
+  const closer = broker.subscribe("human", "notices", (state) => {
+    const notice = state.notices.at(-1);
+    if (notice)
+      void broker.action("human", { type: "seen", viewId: "view", noticeId: notice.noticeId });
+  });
+  t.after(closer);
+  const signIn = { site: input.site, reason: "Sign in to the existing tab", browserTabId: "one" };
+  const controller = new AbortController();
+  let submissions = 0;
+  const submit = async (value) => {
+    assert.equal(JSON.parse(value).password, DEMO_PASSWORD);
+    assert.deepEqual(await readdir(join(runtime, "leases")), []);
+    submissions++;
+  };
+  const ready = milestone(broker, (s) => s.requests.some((r) => r.state === "pending"));
+  const execution = broker.signIn(caller, signIn, controller.signal, submit);
+  const request = (await ready).requests.find((r) => r.state === "pending");
+  assert.equal(request.browserSignIn, true);
+  assert.equal(submissions, 0);
+  await broker.action("human", {
+    type: "decide",
+    requestId: request.requestId,
+    decision: "always",
+    candidateId: DEMO_ITEM,
+  });
+  assert.equal((await execution).state, "completed");
+  assert.equal(broker.state().grants[0]?.browserScope, "thread");
+  const repeatCaller = { ...caller, toolCallId: "call:repeat" };
+  const repeat = await broker.signIn(
+    repeatCaller,
+    { ...signIn, browserTabId: "two" },
+    controller.signal,
+    submit,
+  );
+  assert.equal(repeat.state, "completed");
+  assert.equal(submissions, 2);
+  const command = await pending(broker, caller, input);
+  assert.equal(command.request.browserSignIn, undefined);
+  await broker.action("human", { type: "stop", requestId: command.request.requestId });
+  assert.equal((await command.execution).state, "released");
+  await broker.action("human", { type: "revoke", grantId: broker.state().grants[0].grantId });
+  const afterRevoke = milestone(broker, (s) => s.requests.some((r) => r.state === "pending"));
+  const retry = broker.signIn(caller, signIn, controller.signal, submit);
+  const revokedRequest = (await afterRevoke).requests.find((r) => r.state === "pending");
+  assert.equal(submissions, 2);
+  await broker.action("human", { type: "stop", requestId: revokedRequest.requestId });
+  assert.equal((await retry).state, "released");
+  assert.ok(!JSON.stringify(broker.state()).includes(DEMO_PASSWORD));
+});
+
 test("thread password delivery gives only the consumer the raw file and returns metadata", async (t) => {
   const { broker, caller, input, runtime, marker, script } = await setup(t);
   await writeFile(
@@ -163,7 +217,11 @@ fs.writeFileSync(process.argv[2], JSON.stringify({ valid }));
 process.exitCode = valid ? 0 : 2;
 `,
   );
-  const first = await pending(broker, caller, { ...input, argv: [alias, script, marker] });
+  const first = await pending(broker, caller, {
+    ...input,
+    field: "username",
+    argv: [alias, script, marker],
+  });
   assert.equal(first.request.argv[0], await realpath(process.execPath));
   assert.equal(first.request.argv0, "node");
   // Retargeting the alias after approval presentation must not change execution.
@@ -180,7 +238,11 @@ process.exitCode = valid ? 0 : 2;
   assert.equal(JSON.parse(await readFile(marker, "utf8")).valid, true);
   assert.equal(broker.state().grants[0].argv0, "node");
   await visible(broker);
-  const changed = await pending(broker, caller, { ...input, argv: [other, script, marker] });
+  const changed = await pending(broker, caller, {
+    ...input,
+    field: "username",
+    argv: [other, script, marker],
+  });
   assert.equal(changed.request.argv0, "other-node");
   assert.equal(broker.state().notices.length, 0);
   await broker.action("human", {
@@ -210,7 +272,7 @@ test("host lookup pins the executable shown for approval even if its PATH symlin
     await rm(hostRuntime, { recursive: true, force: true });
   });
   await host.unlock();
-  const named = { ...input, argv: ["uv", ...input.argv.slice(1)] };
+  const named = { ...input, field: "username", argv: ["uv", ...input.argv.slice(1)] };
   const { execution, request } = await pending(host, caller, named);
   assert.equal(request.argv[0], await realpath(process.execPath));
   assert.equal(named.argv[0], "uv");
@@ -526,6 +588,53 @@ async function auto(broker, caller, input) {
   await broker.action("human", { type: "seen", viewId: "view", noticeId: notice.noticeId });
   return { execution, notice };
 }
+
+for (const approvalScope of ["thread", "project"]) {
+  test(`saved password access follows the ${approvalScope} across commands`, async (t) => {
+    const { broker, caller: origin, input } = await setup(t);
+    const caller = { ...origin, projectId: "project:test" };
+    const detach = await visible(broker);
+    t.after(detach);
+    const first = await pending(broker, caller, input);
+    assert.equal(first.request.passwordAccess, true);
+    assert.equal(first.request.argv[0], await realpath(process.execPath));
+    const decide = {
+      type: "decide",
+      requestId: first.request.requestId,
+      decision: "always",
+      candidateId: DEMO_ITEM,
+    };
+    await assert.rejects(broker.action("human", { ...decide, approvalScope: "t3" }));
+    await broker.action("human", { ...decide, approvalScope });
+    assert.equal((await first.execution).exitCode, 0);
+    assert.equal(broker.state().grants[0].passwordScope, approvalScope);
+    assert.deepEqual(broker.state().grants[0].argv, []);
+
+    const nextInput = {
+      ...input,
+      field: "password",
+      argv: ["/bin/sh", "-c", 'test -s "$CB_CREDENTIAL_FILE"'],
+    };
+    const nextCaller =
+      approvalScope === "project"
+        ? { ...caller, threadId: "thread:second", workspace: "/tmp" }
+        : caller;
+    const next = await auto(broker, nextCaller, nextInput);
+    assert.equal(next.notice.command, basename(await realpath("/bin/sh")));
+    assert.equal((await next.execution).exitCode, 0);
+    await broker.action("human", { type: "dismiss", noticeId: next.notice.noticeId });
+
+    const unrelated =
+      approvalScope === "project"
+        ? { ...caller, projectId: "project:unrelated" }
+        : { ...caller, threadId: "thread:unrelated" };
+    const manual = await pending(broker, unrelated, nextInput);
+    assert.deepEqual(broker.state().notices, []);
+    await broker.action("human", { type: "stop", requestId: manual.request.requestId });
+    assert.equal((await manual.execution).state, "released");
+  });
+}
+
 function markerReady(path) {
   return new Promise((resolve, reject) => {
     const observer = watch(join(path, ".."), async (_event, filename) => {
@@ -751,7 +860,8 @@ test(
   "changed identity and script bytes require fresh approval; CLI cannot supply trusted origin",
   { timeout: 10000 },
   async (t) => {
-    const { broker, caller, input, script } = await setup(t);
+    const { broker, caller, input: base, script } = await setup(t);
+    const input = { ...base, field: "username" };
     const detach = await visible(broker);
     t.after(detach);
     await allow(broker, caller, input, "always");

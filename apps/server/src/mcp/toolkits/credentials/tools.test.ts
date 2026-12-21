@@ -41,8 +41,18 @@ describe("credential tool boundary", () => {
     expect(() => decodeAction({ ...request, query: "x".repeat(201) })).toThrow();
   });
   it("exposes requests without human approval or secret entry capabilities", () => {
-    expect(Object.keys(CredentialsToolkit.tools)).toEqual(["credential_broker_exec"]);
-    expect(resolveT3McpToolDefinition("preview_login")).toBeNull();
+    expect(Object.keys(CredentialsToolkit.tools)).toEqual([
+      "credential_broker_exec",
+      "credential_browser_sign_in",
+    ]);
+    const signIn = Tool.getJsonSchema(CredentialsToolkit.tools.credential_browser_sign_in);
+    expect(Object.keys(signIn.properties ?? {}).sort()).toEqual([
+      "account",
+      "browserTabId",
+      "reason",
+      "site",
+    ]);
+    expect(resolveT3McpToolDefinition("credential_browser_sign_in")).not.toBeNull();
     const schema = Tool.getJsonSchema(CredentialsToolkit.tools.credential_broker_exec);
     expect(schema).toMatchObject({ type: "object" });
     expect(JSON.stringify(schema)).not.toContain('"$ref"');

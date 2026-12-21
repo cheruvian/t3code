@@ -4,6 +4,7 @@ import type {
   CredentialCaller,
   CredentialExecInput,
   CredentialExecution,
+  CredentialSignInInput,
 } from "@t3tools/contracts";
 export class T3CredentialBroker {
   constructor(options: {
@@ -23,6 +24,12 @@ export class T3CredentialBroker {
     input: CredentialExecInput,
     signal?: AbortSignal,
     consumerEnvironment?: { readonly T3_BROWSER_URL: string },
+  ): Promise<CredentialExecution>;
+  signIn(
+    origin: CredentialCaller,
+    input: CredentialSignInInput,
+    signal: AbortSignal,
+    submit: (login: string, signal: AbortSignal) => Promise<void>,
   ): Promise<CredentialExecution>;
   cancelCall(toolCallId: string): Promise<void>;
   cancelSession(providerSessionId: string): Promise<void>;
