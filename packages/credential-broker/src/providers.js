@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { getDomain } from "tldts";
 import { isIP } from "node:net";
-import { BrokerError, siteHost, vaultFailure, vaultFailures } from "./common.js";
+import { BrokerError, VaultRefreshError, siteHost, vaultFailure, vaultFailures } from "./common.js";
 
 function matchingHosts(record, site) {
   const domain = site === undefined ? null : getDomain(site, { allowPrivateDomains: true });
@@ -203,6 +203,13 @@ function loginValue(record, field) {
 export const DEMO_ITEM = "11111111-1111-4111-8111-111111111111";
 export const DEMO_PASSWORD = "demo-only-password-not-a-real-credential";
 
+class BitwardenCliError extends BrokerError {
+  constructor(message, category) {
+    super(message, 502);
+    this.category = category;
+  }
+}
+
 function run(executable, args, env, timeout = 30_000, input) {
   return new Promise((resolve, reject) => {
     const child = execFile(
@@ -219,16 +226,20 @@ function run(executable, args, env, timeout = 30_000, input) {
         if (error) {
           let message =
             "Credential provider operation failed. Check vault login/unlock in the human terminal.";
+          let category = "cli_failed";
           if (error.code === "ENOENT") {
+            category = "cli_unavailable";
             message = "Bitwarden CLI executable was not found.";
           } else if (
             /unexpected (?:token|end)|(?:invalid|malformed).*json|json.*(?:parse|corrupt)/i.test(
               stderr,
             )
           ) {
+            category = "profile_invalid";
             message =
               "Bitwarden could not read its local profile. Preserve the profile directory, then sign in using a new CLI profile.";
           } else if (/not logged in|unauthenticated|invalid_grant|session.*expired/i.test(stderr)) {
+            category = "login_expired";
             message =
               "Bitwarden login has expired. Sign in again to this CLI profile, then unlock it in T3.";
           } else if (args[0] === "unlock") {
@@ -253,7 +264,12 @@ function run(executable, args, env, timeout = 30_000, input) {
                       ? "vault_write_rejected"
                       : "vault_write_unconfirmed";
             reject(vaultFailure(code));
-          } else reject(new BrokerError(message, 502));
+          } else {
+            if (error.code === "EACCES") category = "cli_unavailable";
+            else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") category = "output_limit";
+            else if (error.killed) category = "cli_timeout";
+            reject(new BitwardenCliError(message, category));
+          }
         } else resolve(stdout);
       },
     );
@@ -353,36 +369,47 @@ export class BitwardenProvider {
     const generation = this.#generation;
     const session = this.#session;
     this.#loading ??= (async () => {
-      await this.runner(this.executable, ["sync"], { ...this.env, BW_SESSION: session });
-      const records = JSON.parse(
-        await this.runner(this.executable, ["list", "items", "--raw"], {
+      let stage = "sync";
+      let category = "cli_failed";
+      try {
+        await this.runner(this.executable, ["sync"], { ...this.env, BW_SESSION: session });
+        stage = "list_items";
+        const raw = await this.runner(this.executable, ["list", "items", "--raw"], {
           ...this.env,
           BW_SESSION: session,
-        }),
-      );
-      if (!Array.isArray(records) || generation !== this.#generation || session !== this.#session)
-        throw new Error();
-      const items = records.flatMap(metadata);
-      this.#index = items;
-      this.#syncedAt = this.now();
-      return items;
-    })()
-      .then((items) => {
+        });
+        stage = "parse_json";
+        category = "invalid_json";
+        const records = JSON.parse(raw);
+        stage = "validate_response";
+        category = "invalid_response";
+        if (!Array.isArray(records)) throw new Error();
+        category = "refresh_invalidated";
+        if (generation !== this.#generation || session !== this.#session) throw new Error();
+        stage = "process_items";
+        category = "invalid_item";
+        const items = records.flatMap(metadata);
+        this.#index = items;
+        this.#syncedAt = this.now();
         this.error = undefined;
         return items;
-      })
-      .catch((error) => {
-        if (generation === this.#generation)
-          this.error =
-            error instanceof BrokerError
-              ? error.message
-              : "Bitwarden returned invalid vault data. Refresh this vault; if it still fails, preserve the profile and sign in using a new CLI profile.";
-        throw error;
-      })
-      .finally(() => {
-        if (generation === this.#generation) this.#loading = undefined;
-        this.onChange();
-      });
+      } catch (error) {
+        const message =
+          error instanceof BrokerError
+            ? error.message
+            : "Bitwarden returned invalid vault data. Refresh this vault; if it still fails, preserve the profile and sign in using a new CLI profile.";
+        if (generation === this.#generation) this.error = message;
+        throw new VaultRefreshError(
+          message,
+          stage,
+          error instanceof BitwardenCliError ? error.category : category,
+          502,
+        );
+      }
+    })().finally(() => {
+      if (generation === this.#generation) this.#loading = undefined;
+      this.onChange();
+    });
     return this.#loading;
   }
   async search(site, progress = () => {}, field = "password", query) {

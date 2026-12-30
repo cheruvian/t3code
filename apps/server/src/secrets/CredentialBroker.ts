@@ -78,6 +78,65 @@ export function safeBrokerFailure(error: unknown) {
     code: isBrokerFailureCode(code) ? code : "broker_unavailable",
   });
 }
+const isRefreshFailure = Schema.is(
+  Schema.Struct({
+    stage: Schema.Literals([
+      "sync",
+      "list_items",
+      "parse_json",
+      "validate_response",
+      "process_items",
+    ]),
+    category: Schema.Literals([
+      "cli_failed",
+      "cli_unavailable",
+      "cli_timeout",
+      "output_limit",
+      "profile_invalid",
+      "login_expired",
+      "invalid_json",
+      "invalid_response",
+      "refresh_invalidated",
+      "invalid_item",
+    ]),
+  }),
+);
+
+export const runBrokerAction = Effect.fn("CredentialBroker.action")(function* (
+  broker: Pick<T3CredentialBroker, "action">,
+  sessionId: string,
+  input: CredentialBrokerAction,
+) {
+  yield* Effect.annotateCurrentSpan("credential.action", input.type);
+  yield* Effect.tryPromise({
+    try: () => broker.action(sessionId, input),
+    catch: (error) => {
+      const failure =
+        typeof error === "object" && error !== null && "refreshFailure" in error
+          ? error.refreshFailure
+          : undefined;
+      return isRefreshFailure(failure)
+        ? { stage: failure.stage, category: failure.category }
+        : undefined;
+    },
+  }).pipe(
+    Effect.tapError((failure) =>
+      input.type === "refresh"
+        ? Effect.annotateCurrentSpan({
+            "credential.failure_code": "broker_unavailable",
+            ...(failure
+              ? {
+                  "credential.refresh_stage": failure.stage,
+                  "credential.refresh_failure_category": failure.category,
+                }
+              : {}),
+          })
+        : Effect.void,
+    ),
+    Effect.mapError(() => new CredentialBrokerError({})),
+  );
+});
+
 const toolBrokerFailure = (error: CredentialBrokerError) =>
   new OrchestratorMcpFailure({ code: "credential_broker_error", message: error.message });
 
@@ -280,16 +339,7 @@ const make = Effect.gen(function* () {
           )
       ).pipe(Effect.andThen(bindToolCall(input, execute))),
     ),
-    action: Effect.fn("CredentialBroker.action")((sessionId, input) =>
-      Effect.annotateCurrentSpan("credential.action", input.type).pipe(
-        Effect.andThen(
-          Effect.tryPromise({
-            try: () => broker.action(sessionId, input),
-            catch: () => new CredentialBrokerError({}),
-          }),
-        ),
-      ),
-    ),
+    action: (sessionId, input) => runBrokerAction(broker, sessionId, input),
     subscribe: (sessionId, viewId) =>
       Stream.callback<CredentialBrokerState, CredentialBrokerError>(
         (queue) =>

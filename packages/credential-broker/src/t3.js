@@ -3,7 +3,7 @@ import { Broker } from "./broker.js";
 import { ProfileRegistry } from "./profiles.js";
 import { AccountProvider } from "./accounts.js";
 import { BitwardenProvider } from "./providers.js";
-import { BrokerError, parseRequest } from "./common.js";
+import { BrokerError, VaultRefreshError, parseRequest } from "./common.js";
 import { isPasswordRequest } from "./grants.js";
 import { access, stat, realpath, mkdir } from "node:fs/promises";
 import { constants } from "node:fs";
@@ -506,7 +506,11 @@ export class T3CredentialBroker {
       this.#publish();
       try {
         await this.#broker.provider.refresh?.();
-      } catch {
+      } catch (error) {
+        if (error instanceof VaultRefreshError) {
+          const { stage, category } = error.refreshFailure;
+          throw new VaultRefreshError("Vault refresh failed.", stage, category);
+        }
         throw new BrokerError("Vault refresh failed.");
       } finally {
         this.#refreshing = false;

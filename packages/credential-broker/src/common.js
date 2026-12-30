@@ -116,6 +116,13 @@ export class BrokerError extends Error {
   }
 }
 
+export class VaultRefreshError extends BrokerError {
+  constructor(message, stage, category, status) {
+    super(message, status);
+    this.refreshFailure = { stage, category };
+  }
+}
+
 export const vaultFailures = {
   vault_provider_unavailable: {
     outcome: "not_attempted",
