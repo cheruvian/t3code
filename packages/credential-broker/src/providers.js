@@ -181,7 +181,11 @@ function loginValue(record, field) {
   const identity = googleIdentity(record);
   if (identity !== undefined) {
     if (field !== "username")
-      throw new BrokerError("Google identity requires a username request.", 422);
+      throw new BitwardenError(
+        "Google identity requires a username request.",
+        "identity_only",
+        422,
+      );
     return identity;
   }
   const login = record.login;
@@ -191,21 +195,21 @@ function loginValue(record, field) {
         (value) => typeof value === "string" && value.length,
       )
     )
-      throw new BrokerError("Requested login fields are empty.", 422);
+      throw new BitwardenError("Requested login fields are empty.", "empty_field", 422);
     return JSON.stringify({ username: login.username, password: login.password });
   }
   const value = login?.[field];
   if (typeof value !== "string" || !value.length)
-    throw new BrokerError("Requested login field is empty.", 422);
+    throw new BitwardenError("Requested login field is empty.", "empty_field", 422);
   return value;
 }
 
 export const DEMO_ITEM = "11111111-1111-4111-8111-111111111111";
 export const DEMO_PASSWORD = "demo-only-password-not-a-real-credential";
 
-class BitwardenCliError extends BrokerError {
-  constructor(message, category) {
-    super(message, 502);
+class BitwardenError extends BrokerError {
+  constructor(message, category, status = 502) {
+    super(message, status);
     this.category = category;
   }
 }
@@ -268,7 +272,7 @@ function run(executable, args, env, timeout = 30_000, input) {
             if (error.code === "EACCES") category = "cli_unavailable";
             else if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") category = "output_limit";
             else if (error.killed) category = "cli_timeout";
-            reject(new BitwardenCliError(message, category));
+            reject(new BitwardenError(message, category));
           }
         } else resolve(stdout);
       },
@@ -310,10 +314,12 @@ export class BitwardenProvider {
     passwordPrompt,
     now = Date.now,
     onChange = () => {},
+    onVaultFailure,
   } = {}) {
     this.now = now;
     this.executable = executable;
     this.onChange = onChange;
+    this.onVaultFailure = onVaultFailure;
     // The CLI rewrites its profile file even for some reads; never overlap commands within a vault.
     this.runner = (...args) => {
       const task = this.#operations.then(() => runner(...args));
@@ -399,12 +405,14 @@ export class BitwardenProvider {
             ? error.message
             : "Bitwarden returned invalid vault data. Refresh this vault; if it still fails, preserve the profile and sign in using a new CLI profile.";
         if (generation === this.#generation) this.error = message;
-        throw new VaultRefreshError(
+        const failure = new VaultRefreshError(
           message,
           stage,
-          error instanceof BitwardenCliError ? error.category : category,
+          error instanceof BitwardenError ? error.category : category,
           502,
         );
+        this.onVaultFailure?.(failure.refreshFailure);
+        throw failure;
       }
     })().finally(() => {
       if (generation === this.#generation) this.#loading = undefined;
@@ -611,14 +619,16 @@ export class BitwardenProvider {
     }
   }
   async get(item, field, site, { allowHostMismatch = false } = {}) {
-    if (!this.#session) throw new BrokerError("Vault is locked.", 503);
+    if (!this.#session) throw new BitwardenError("Vault is locked.", "vault_locked", 503);
     const raw = await this.runner(this.executable, ["get", "item", item, "--raw"], {
       ...this.env,
       BW_SESSION: this.#session,
     });
+    let category = "invalid_json";
     let record;
     try {
       record = JSON.parse(raw);
+      category = "invalid_item";
       if (
         record.id !== item ||
         record.deletedDate ||
@@ -635,20 +645,23 @@ export class BitwardenProvider {
                 ...matchingHosts(record, site),
                 ...(field === "ssh" ? matchingSshLoginHosts(record, site) : []),
               ];
-        if (!hosts.length) throw new Error();
+        if (!hosts.length) {
+          category = "host_mismatch";
+          throw new Error();
+        }
       }
     } catch {
-      throw new BrokerError(
+      throw new BitwardenError(
         field === "sshKey"
           ? "Credential provider returned an invalid SSH key item."
           : "Credential provider returned an invalid login item.",
-        502,
+        category,
       );
     }
     if (field === "sshKey" || (field === "ssh" && record.type === 5)) {
       const key = record.sshKey?.privateKey;
       if (typeof key !== "string" || !key.trim())
-        throw new BrokerError("Requested SSH private key is empty.", 422);
+        throw new BitwardenError("Requested SSH private key is empty.", "empty_field", 422);
       const privateKey = key.endsWith("\n") ? key : `${key}\n`;
       return field === "ssh" ? JSON.stringify({ type: "sshKey", privateKey }) : privateKey;
     }

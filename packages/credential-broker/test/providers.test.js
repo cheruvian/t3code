@@ -59,7 +59,7 @@ test("Bitwarden master password and session use private child env, never argv", 
     assert.ok(!JSON.stringify(call.args).includes(password));
     if (call.args[0] !== "unlock") assert.ok(!Object.values(call.env).includes(master));
   }
-  await assert.rejects(provider.get(DEMO_ITEM, "password"), /locked/);
+  await assert.rejects(provider.get(DEMO_ITEM, "password"), { category: "vault_locked" });
 });
 
 test("Bitwarden adapter rejects wrong item IDs and non-login records", async () => {
@@ -75,7 +75,14 @@ test("Bitwarden adapter rejects wrong item IDs and non-login records", async () 
   await provider.initialize();
   await assert.rejects(provider.get(DEMO_ITEM, "password"), /invalid login/);
   record = { id: DEMO_ITEM, type: 2, login: { password: "do-not-return" } };
-  await assert.rejects(provider.get(DEMO_ITEM, "password"), /invalid login/);
+  await assert.rejects(provider.get(DEMO_ITEM, "password"), { category: "invalid_item" });
+  record = { id: DEMO_ITEM, type: 1, login: { password: "" } };
+  await assert.rejects(provider.get(DEMO_ITEM, "password", "example.com"), {
+    category: "host_mismatch",
+  });
+  await assert.rejects(provider.get(DEMO_ITEM, "password"), { category: "empty_field" });
+  record = undefined;
+  await assert.rejects(provider.get(DEMO_ITEM, "password"), { category: "invalid_json" });
   await provider.close();
 });
 

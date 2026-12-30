@@ -78,16 +78,23 @@ export function safeBrokerFailure(error: unknown) {
     code: isBrokerFailureCode(code) ? code : "broker_unavailable",
   });
 }
-const isRefreshFailure = Schema.is(
+const isVaultFailure = Schema.is(
   Schema.Struct({
     stage: Schema.Literals([
+      "get_item",
       "sync",
       "list_items",
       "parse_json",
       "validate_response",
       "process_items",
     ]),
+    threadId: Schema.optional(Schema.String),
     category: Schema.Literals([
+      "retrieval_failed",
+      "vault_locked",
+      "empty_field",
+      "identity_only",
+      "host_mismatch",
       "cli_failed",
       "cli_unavailable",
       "cli_timeout",
@@ -102,6 +109,22 @@ const isRefreshFailure = Schema.is(
   }),
 );
 
+export const traceVaultFailure = (failure: unknown) => {
+  if (!isVaultFailure(failure)) return Effect.void;
+  const retrieval = failure.stage === "get_item";
+  return Effect.void.pipe(
+    Effect.withSpan("CredentialBroker.vaultFailure", {
+      attributes: {
+        "credential.stage": failure.stage,
+        "credential.failure_category": failure.category,
+        ...(retrieval && failure.threadId
+          ? { "orchestration_v2.thread_id": failure.threadId }
+          : {}),
+      },
+    }),
+  );
+};
+
 export const runBrokerAction = Effect.fn("CredentialBroker.action")(function* (
   broker: Pick<T3CredentialBroker, "action">,
   sessionId: string,
@@ -115,7 +138,7 @@ export const runBrokerAction = Effect.fn("CredentialBroker.action")(function* (
         typeof error === "object" && error !== null && "refreshFailure" in error
           ? error.refreshFailure
           : undefined;
-      return isRefreshFailure(failure)
+      return isVaultFailure(failure) && failure.stage !== "get_item"
         ? { stage: failure.stage, category: failure.category }
         : undefined;
     },
@@ -231,6 +254,7 @@ const make = Effect.gen(function* () {
   const workerEntrypoint = executable
     ? ["__credential-broker-worker"]
     : [argv[1]!, "__credential-broker-worker"];
+  const runSync = Effect.runSyncWith(yield* Effect.context<never>());
   // This adapter owns the Promise boundary to the credential broker.
   const broker = yield* Effect.acquireRelease(
     Effect.sync(
@@ -238,6 +262,7 @@ const make = Effect.gen(function* () {
         new T3CredentialBroker({
           runtime: path.join(config.stateDir, "credential-broker"),
           workerEntrypoint,
+          onVaultFailure: (failure) => runSync(traceVaultFailure(failure)),
         }),
     ),
     (broker) => Effect.promise(() => broker.close()).pipe(Effect.ignore),
@@ -291,6 +316,7 @@ const make = Effect.gen(function* () {
             Effect.tap((result) =>
               Effect.annotateCurrentSpan({
                 "credential.state": result.state,
+                ...(result.failureStage ? { "credential.failure_stage": result.failureStage } : {}),
                 "credential.exit_code": result.exitCode ?? -1,
                 "credential.failure_code": result.failureCode ?? "none",
               }),

@@ -46,11 +46,13 @@ export class Broker {
     watchdog = true,
     notifier,
     onChange = () => {},
+    onVaultFailure,
     runnerProgram,
     watchdogProgram,
     workerEntrypoint,
   }) {
     this.onChange = onChange;
+    this.onVaultFailure = onVaultFailure;
     this.runnerProgram = runnerProgram;
     this.watchdogProgram = watchdogProgram;
     this.workerEntrypoint = workerEntrypoint;
@@ -765,11 +767,21 @@ export class Broker {
       failureStage = "consumer_setup";
       if (request.kind === "exec") await this.execute(request);
       else request.state = "active";
-    } catch {
+    } catch (error) {
       if (file) await unlink(file).catch(() => {});
       if (request.state === "preparing") {
         request.state = "failed";
         request.failureStage = failureStage;
+        if (failureStage === "vault_retrieval") {
+          this.onVaultFailure?.({
+            stage: "get_item",
+            category:
+              error instanceof BrokerError
+                ? (error.category ?? "retrieval_failed")
+                : "retrieval_failed",
+            threadId: request.origin?.threadId,
+          });
+        }
         request.failure_code =
           request.writeOutcome === "saved"
             ? "credential_prepare_failed"

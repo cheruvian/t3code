@@ -69,6 +69,7 @@ export class T3CredentialBroker {
     runtime,
     profileRegistryFile = join(runtime, "profiles.json"),
     workerEntrypoint,
+    onVaultFailure,
     provider,
     now = Date.now,
     watchdog = true,
@@ -82,6 +83,12 @@ export class T3CredentialBroker {
     this.#profileRegistry = new ProfileRegistry({ file: profileRegistryFile });
     this.workerEntrypoint = workerEntrypoint;
     this.provider = provider;
+    this.onVaultFailure = (failure) => {
+      // A tracing failure must never interrupt credential cleanup.
+      try {
+        onVaultFailure?.(failure);
+      } catch {}
+    };
     this.now = now;
     this.watchdog = watchdog;
     this.approvalTimeout = approvalTimeout;
@@ -363,6 +370,7 @@ export class T3CredentialBroker {
       new BitwardenProvider({
         executable,
         onChange: () => this.#publish(),
+        onVaultFailure: this.onVaultFailure,
         env: {
           ...process.env,
           ...(profileDirectory ? { BITWARDENCLI_APPDATA_DIR: profileDirectory } : {}),
@@ -411,6 +419,7 @@ export class T3CredentialBroker {
       workerEntrypoint: this.workerEntrypoint,
       approvalTimeout: this.approvalTimeout,
       onChange: () => this.#publish(),
+      onVaultFailure: this.onVaultFailure,
       notifier: {
         show: (notice, action) => this.#show(notice, action),
         update: () => this.#publish(),

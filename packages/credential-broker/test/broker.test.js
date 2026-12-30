@@ -112,8 +112,15 @@ test("provider failures are sanitized and do not produce files", async (t) => {
   provider.get = async () => {
     throw new Error(DEMO_PASSWORD);
   };
-  const broker = await setup(t, provider);
-  const failed = await broker.decide(broker.request(input).request_id, true);
+  const failures = [];
+  const broker = await setup(t, provider, { onVaultFailure: (failure) => failures.push(failure) });
+  const failed = await broker.decide(
+    broker.request(input, { threadId: "thread" }).request_id,
+    true,
+  );
+  assert.deepEqual(failures, [
+    { stage: "get_item", category: "retrieval_failed", threadId: "thread" },
+  ]);
   assert.equal(failed.state, "failed");
   assert.equal(failed.failure_code, "credential_delivery_failed");
   assert.equal(failed.failureStage, "vault_retrieval");

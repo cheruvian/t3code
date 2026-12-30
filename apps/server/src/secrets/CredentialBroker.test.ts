@@ -6,15 +6,22 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Tracer from "effect/Tracer";
-import { runBrokerAction } from "./CredentialBroker.ts";
+import { runBrokerAction, traceVaultFailure } from "./CredentialBroker.ts";
 
 it.effect("traces only fixed refresh failure labels from the Bitwarden CLI", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "broker-refresh-" });
+    const diagnostics: unknown[] = [];
     const broker = yield* Effect.acquireRelease(
-      Effect.sync(() => new T3CredentialBroker({ runtime: path.join(directory, "broker") })),
+      Effect.sync(
+        () =>
+          new T3CredentialBroker({
+            runtime: path.join(directory, "broker"),
+            onVaultFailure: (failure) => diagnostics.push(failure),
+          }),
+      ),
       (broker) => Effect.promise(() => broker.close()),
     );
     const marker = "synthetic-private-vault-data";
@@ -80,6 +87,10 @@ if (command === "unlock") {
         Effect.flip,
         Effect.withTracer(tracer),
       );
+      expect(diagnostics.at(-1)).toEqual({
+        stage: fixtureCase.stage,
+        category: fixtureCase.category,
+      });
       expect(failure.code).toBeUndefined();
       expect(failure.message).toBe(new CredentialBrokerError({}).message);
       const span = spans.at(-1);
@@ -96,6 +107,30 @@ if (command === "unlock") {
         ),
       ).not.toContain(marker);
     }
+
+    for (const diagnostic of diagnostics) {
+      yield* traceVaultFailure(diagnostic).pipe(Effect.withTracer(tracer));
+      expect(spans.at(-1)?.name).toBe("CredentialBroker.vaultFailure");
+      expect(JSON.stringify(Object.fromEntries(spans.at(-1)?.attributes ?? []))).not.toContain(
+        marker,
+      );
+    }
+    yield* traceVaultFailure({
+      stage: "get_item",
+      category: "login_expired",
+      threadId: "thread",
+      stderr: marker,
+    }).pipe(Effect.withTracer(tracer));
+    expect(Object.fromEntries(spans.at(-1)?.attributes ?? [])).toEqual({
+      "credential.stage": "get_item",
+      "credential.failure_category": "login_expired",
+      "orchestration_v2.thread_id": "thread",
+    });
+    const count = spans.length;
+    yield* traceVaultFailure({ stage: "get_item", category: marker }).pipe(
+      Effect.withTracer(tracer),
+    );
+    expect(spans).toHaveLength(count);
 
     yield* fs.writeFileString(fixture, JSON.stringify({ output: "[]" }));
     yield* runBrokerAction(broker, "human", { type: "refresh" }).pipe(Effect.withTracer(tracer));

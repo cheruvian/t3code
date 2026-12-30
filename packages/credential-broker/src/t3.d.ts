@@ -9,6 +9,7 @@ import type {
 export class T3CredentialBroker {
   constructor(options: {
     runtime: string;
+    onVaultFailure?: (failure: unknown) => void;
     profileRegistryFile?: string;
     workerEntrypoint?: ReadonlyArray<string>;
   });

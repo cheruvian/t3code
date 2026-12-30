@@ -159,9 +159,9 @@ test("closing while metadata loads prevents a late listing from becoming searcha
   await provider.initialize();
   const search = provider.search("heihei", () => {}, "ssh");
   await started;
-  await provider.close();
+  const closing = provider.close();
   resolveList(JSON.stringify([login(DEMO_ITEM, "heihei")]));
-  await assert.rejects(search, /search failed/);
+  await Promise.all([closing, assert.rejects(search, /search failed/)]);
   await assert.rejects(provider.search("heihei", () => {}, "ssh"));
 });
 
@@ -310,7 +310,8 @@ test("unsupported wildcard forms and Never-match URIs cannot authorize or sugges
 test("expired metadata stays searchable while a shared background refresh is pending", async (t) => {
   let now = 0;
   let lists = 0;
-  let resolveList;
+  const listing = Promise.withResolvers();
+  const started = Promise.withResolvers();
   const provider = new BitwardenProvider({
     now: () => now,
     passwordPrompt: async () => "fake-master",
@@ -319,9 +320,8 @@ test("expired metadata stays searchable while a shared background refresh is pen
       if (args[0] === "list") {
         lists++;
         if (lists === 1) return JSON.stringify([login(DEMO_ITEM, "Old login", ["https://heihei"])]);
-        return new Promise((resolve) => {
-          resolveList = resolve;
-        });
+        started.resolve();
+        return listing.promise;
       }
       return "";
     },
@@ -334,7 +334,8 @@ test("expired metadata stays searchable while a shared background refresh is pen
   assert.equal(cached[0].name, "Old login");
   assert.equal(cached.diagnostics.cacheHit, true);
   const refresh = provider.refresh();
-  resolveList(JSON.stringify([login(DEMO_ITEM, "Updated login", ["https://heihei"])]));
+  await started.promise;
+  listing.resolve(JSON.stringify([login(DEMO_ITEM, "Updated login", ["https://heihei"])]));
   await refresh;
   assert.equal((await provider.search("heihei"))[0].name, "Updated login");
   assert.equal(lists, 2);
@@ -343,16 +344,15 @@ test("expired metadata stays searchable while a shared background refresh is pen
 test("a failed background refresh preserves cached metadata and retries are throttled", async (t) => {
   let now = 0;
   let syncs = 0;
-  let rejectSync;
+  const sync = Promise.withResolvers();
+  const failures = [];
   const provider = new BitwardenProvider({
+    onVaultFailure: (failure) => failures.push(failure),
     now: () => now,
     passwordPrompt: async () => "fake-master",
     runner: async (_, args) => {
       if (args[0] === "unlock") return "fake-session";
-      if (args[0] === "sync" && ++syncs > 1)
-        return new Promise((_, reject) => {
-          rejectSync = reject;
-        });
+      if (args[0] === "sync" && ++syncs > 1) return sync.promise;
       if (args[0] === "list")
         return JSON.stringify([login(DEMO_ITEM, "Cached login", ["https://heihei"])]);
       return "";
@@ -364,8 +364,9 @@ test("a failed background refresh preserves cached metadata and retries are thro
   now = 300_000;
   assert.equal((await provider.search("heihei"))[0].name, "Cached login");
   const refresh = provider.refresh();
-  rejectSync(new Error("offline"));
-  await assert.rejects(refresh, /offline/);
+  sync.reject(new Error("private CLI output"));
+  await assert.rejects(refresh, { refreshFailure: { stage: "sync", category: "cli_failed" } });
+  assert.deepEqual(failures, [{ stage: "sync", category: "cli_failed" }]);
   assert.equal((await provider.search("heihei"))[0].name, "Cached login");
   assert.equal(syncs, 2);
 });
