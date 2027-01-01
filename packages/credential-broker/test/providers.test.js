@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BitwardenProvider, DEMO_ITEM } from "../src/providers.js";
 
@@ -550,4 +550,41 @@ test("provider save failures distinguish rejection, uncertain response and a CLI
     provider.create("example.com", { username: "fixture", password: "fixture" }),
     { code: "vault_provider_unavailable" },
   );
+});
+
+test("failed listing capture requires an explicit recipient and never falls back to plaintext", async (t) => {
+  const directory = await mkdtemp("/tmp/cb-listing-");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const variable = "T3_BW_DIAGNOSTIC_GPG_FINGERPRINT";
+  const original = process.env[variable];
+  const scope = "T3_BW_DIAGNOSTIC_RUNTIME";
+  const priorScope = process.env[scope];
+  t.after(() => {
+    if (priorScope === undefined) delete process.env[scope];
+    else process.env[scope] = priorScope;
+    if (original === undefined) delete process.env[variable];
+    else process.env[variable] = original;
+  });
+  delete process.env[variable];
+  const failures = [];
+  const provider = new BitwardenProvider({
+    diagnosticRuntime: directory,
+    passwordPrompt: async () => "synthetic",
+    runner: async (_, args) => (args[0] === "list" ? "[]private-output" : "synthetic"),
+    onVaultFailure: (failure) => failures.push(failure),
+  });
+  await provider.initialize();
+  t.after(() => provider.close());
+  await assert.rejects(provider.refresh());
+  assert.equal(failures[0].listing.envelope, "suffix");
+  assert.equal(failures[0].listing.capture, undefined);
+  process.env[variable] = "invalid-recipient";
+  process.env[scope] = "/another/runtime";
+  await assert.rejects(provider.refresh());
+  assert.equal(failures[1].listing.capture, undefined);
+  process.env[scope] = await realpath(directory);
+  await assert.rejects(provider.refresh());
+  assert.equal(failures[2].listing.capture, "failed");
+  assert.equal(JSON.stringify(failures).includes("private-output"), false);
+  assert.deepEqual(await readdir(directory), []);
 });

@@ -189,6 +189,32 @@ connected web, desktop, or mobile client for approval. Native agents call
 `t3 credential-broker exec`. These transports return execution metadata only;
 they cannot approve requests, expose vault choices, or start an approval interface.
 
+## Diagnose invalid Bitwarden listings
+
+When `bw list items --raw` exits successfully but JSON parsing fails, inspect
+`CredentialBroker.vaultFailure` for stdout and stderr byte counts, array
+delimiters, extra text around a parseable array, and the UTF-16 error offset
+when available. A missing closing bracket alone does not prove truncation.
+
+**An encrypted capture can contain every secret in the unlocked vault.**
+Leave capture disabled unless the structural diagnostics are insufficient.
+For a local investigation, import only the intended recipient's public
+encryption key into the server account's GnuPG keyring. Verify its full
+fingerprint independently. Start the server with `gpg` on PATH and
+`T3_BW_DIAGNOSTIC_GPG_FINGERPRINT` set to that fingerprint without spaces and
+`T3_BW_DIAGNOSTIC_RUNTIME` set to the absolute, symlink-resolved path of the
+intended server’s `credential-broker` directory. Both settings are required.
+
+The first parse failure that encrypts successfully creates
+`credential-broker/failed-listing.json.gpg` under the server data directory.
+The trace reports `saved`, `exists`, or `failed`. The broker never overwrites
+the file or falls back to plaintext. Disable capture by unsetting both variables
+and restarting the server before removing the file. On a trusted machine,
+pipe GPG decryption directly to a private diagnostic consumer. The JSON fields
+`stdoutBase64` and `stderrBase64` preserve the original bytes. Keep decrypted
+output out of terminals, logs, and support attachments. Delete the encrypted
+capture after diagnosis.
+
 ## Limits and verification
 
 The broker does not isolate arbitrary same-user shell tools from the filesystem, processes, browser state, or Bitwarden.

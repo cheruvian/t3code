@@ -89,6 +89,21 @@ const isVaultFailure = Schema.is(
       "process_items",
     ]),
     threadId: Schema.optional(Schema.String),
+    listing: Schema.optional(
+      Schema.Struct({
+        bytes: Schema.Int,
+        stderrBytes: Schema.Int,
+        envelope: Schema.Literals(["none", "prefix", "suffix", "both", "invalid_array"]),
+        capture: Schema.optional(Schema.Literals(["saved", "exists", "failed"])),
+        shape: Schema.Literals([
+          "empty",
+          "unexpected_prefix",
+          "array_delimited",
+          "missing_array_end",
+        ]),
+        offset: Schema.optional(Schema.Int),
+      }),
+    ),
     category: Schema.Literals([
       "retrieval_failed",
       "vault_locked",
@@ -117,6 +132,20 @@ export const traceVaultFailure = (failure: unknown) => {
       attributes: {
         "credential.stage": failure.stage,
         "credential.failure_category": failure.category,
+        ...(failure.stage === "parse_json" && failure.listing
+          ? {
+              "credential.list_bytes": failure.listing.bytes,
+              "credential.list_stderr_bytes": failure.listing.stderrBytes,
+              "credential.list_envelope": failure.listing.envelope,
+              ...(failure.listing.capture
+                ? { "credential.encrypted_capture": failure.listing.capture }
+                : {}),
+              "credential.list_shape": failure.listing.shape,
+              ...(failure.listing.offset !== undefined
+                ? { "credential.parse_offset_utf16": failure.listing.offset }
+                : {}),
+            }
+          : {}),
         ...(retrieval && failure.threadId
           ? { "orchestration_v2.thread_id": failure.threadId }
           : {}),

@@ -1,3 +1,4 @@
+import { listingDiagnostics } from "./listingDiagnostics.js";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { getDomain } from "tldts";
@@ -221,6 +222,7 @@ function run(executable, args, env, timeout = 30_000, input) {
       args,
       {
         env,
+        encoding: args[0] === "list" ? "buffer" : "utf8",
         timeout,
         // Full-vault listings include more than the URL-filtered login subset.
         maxBuffer: (args[0] === "list" && !args.includes("--url") ? 16 : 2) * 1024 * 1024,
@@ -274,7 +276,7 @@ function run(executable, args, env, timeout = 30_000, input) {
             else if (error.killed) category = "cli_timeout";
             reject(new BitwardenError(message, category));
           }
-        } else resolve(stdout);
+        } else resolve(args[0] === "list" ? { stdout, stderr } : stdout);
       },
     );
     child.stdin.on("error", () => {});
@@ -315,11 +317,13 @@ export class BitwardenProvider {
     now = Date.now,
     onChange = () => {},
     onVaultFailure,
+    diagnosticRuntime,
   } = {}) {
     this.now = now;
     this.executable = executable;
     this.onChange = onChange;
     this.onVaultFailure = onVaultFailure;
+    this.diagnosticRuntime = diagnosticRuntime;
     // The CLI rewrites its profile file even for some reads; never overlap commands within a vault.
     this.runner = (...args) => {
       const task = this.#operations.then(() => runner(...args));
@@ -375,18 +379,33 @@ export class BitwardenProvider {
     const generation = this.#generation;
     const session = this.#session;
     this.#loading ??= (async () => {
+      let listing;
       let stage = "sync";
       let category = "cli_failed";
       try {
         await this.runner(this.executable, ["sync"], { ...this.env, BW_SESSION: session });
         stage = "list_items";
-        const raw = await this.runner(this.executable, ["list", "items", "--raw"], {
+        const result = await this.runner(this.executable, ["list", "items", "--raw"], {
           ...this.env,
           BW_SESSION: session,
         });
+        const raw = typeof result === "string" ? result : result.stdout.toString("utf8");
         stage = "parse_json";
         category = "invalid_json";
-        const records = JSON.parse(raw);
+        let records;
+        try {
+          records = JSON.parse(raw);
+        } catch (error) {
+          listing = await listingDiagnostics(
+            raw,
+            error,
+            typeof result === "string"
+              ? { stdout: Buffer.from(raw), stderr: Buffer.alloc(0) }
+              : result,
+            this.diagnosticRuntime,
+          );
+          throw error;
+        }
         stage = "validate_response";
         category = "invalid_response";
         if (!Array.isArray(records)) throw new Error();
@@ -411,7 +430,9 @@ export class BitwardenProvider {
           error instanceof BitwardenError ? error.category : category,
           502,
         );
-        this.onVaultFailure?.(failure.refreshFailure);
+        this.onVaultFailure?.(
+          listing ? { ...failure.refreshFailure, listing } : failure.refreshFailure,
+        );
         throw failure;
       }
     })().finally(() => {

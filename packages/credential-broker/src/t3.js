@@ -369,6 +369,7 @@ export class T3CredentialBroker {
       this.provider ??
       new BitwardenProvider({
         executable,
+        diagnosticRuntime: this.runtime,
         onChange: () => this.#publish(),
         onVaultFailure: this.onVaultFailure,
         env: {

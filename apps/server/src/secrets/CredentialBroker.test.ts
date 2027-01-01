@@ -8,7 +8,7 @@ import * as Path from "effect/Path";
 import * as Tracer from "effect/Tracer";
 import { runBrokerAction, traceVaultFailure } from "./CredentialBroker.ts";
 
-it.effect("traces only fixed refresh failure labels from the Bitwarden CLI", () =>
+it.effect("traces only safe refresh failure diagnostics from the Bitwarden CLI", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -41,6 +41,7 @@ if (command === "unlock") {
   process.exitCode = 1;
 } else if (command === "list") {
   process.stdout.write(output);
+  if (stderr) process.stderr.write(stderr);
 }
 `,
     );
@@ -64,7 +65,34 @@ if (command === "unlock") {
         stage: "list_items",
         category: "login_expired",
       },
-      { output: marker, stage: "parse_json", category: "invalid_json" },
+      {
+        output: marker,
+        stage: "parse_json",
+        category: "invalid_json",
+        listing: { bytes: marker.length, shape: "unexpected_prefix" },
+      },
+      {
+        output: `["🔒${marker}",`,
+        stage: "parse_json",
+        category: "invalid_json",
+        listing: {
+          bytes: marker.length + 8,
+          shape: "missing_array_end",
+          offset: marker.length + 6,
+        },
+      },
+      {
+        output: marker + "\n[]",
+        stderr: marker,
+        stage: "parse_json",
+        category: "invalid_json",
+        listing: {
+          bytes: marker.length + 3,
+          shape: "unexpected_prefix",
+          envelope: "prefix",
+          stderrBytes: marker.length,
+        },
+      },
       { output: JSON.stringify(record), stage: "validate_response", category: "invalid_response" },
       {
         output: JSON.stringify([{ ...record, login: { uris: marker } }]),
@@ -90,6 +118,9 @@ if (command === "unlock") {
       expect(diagnostics.at(-1)).toEqual({
         stage: fixtureCase.stage,
         category: fixtureCase.category,
+        ...(fixtureCase.listing
+          ? { listing: { stderrBytes: 0, envelope: "none", ...fixtureCase.listing } }
+          : {}),
       });
       expect(failure.code).toBeUndefined();
       expect(failure.message).toBe(new CredentialBrokerError({}).message);
@@ -115,6 +146,15 @@ if (command === "unlock") {
         marker,
       );
     }
+    expect(spans.map((span) => Object.fromEntries(span.attributes))).toContainEqual({
+      "credential.stage": "parse_json",
+      "credential.failure_category": "invalid_json",
+      "credential.list_bytes": marker.length + 8,
+      "credential.list_stderr_bytes": 0,
+      "credential.list_envelope": "none",
+      "credential.list_shape": "missing_array_end",
+      "credential.parse_offset_utf16": marker.length + 6,
+    });
     yield* traceVaultFailure({
       stage: "get_item",
       category: "login_expired",
